@@ -1,234 +1,370 @@
-# EventHub — Prompt triển khai backend
+# EventHub — Đặc tả backend
 
-## 1. Phạm vi và cách làm việc
+> Tài liệu yêu cầu cho Laravel REST API trong `backend/`. Quy trình, quy ước code, kiểm thử và mẫu báo cáo nằm trong `AGENTS.md`. Mức ưu tiên (**Lõi** / **Rút gọn** / **Mở rộng**) nằm trong `PHAM-VI.md`.
+>
+> **Nguồn chân lý:** khi các mục mâu thuẫn nhau, **mục 3 (Ma trận quy tắc)** thắng. Các mục khác chỉ mô tả hình dạng dữ liệu và tham chiếu về mục 3.
 
-Bạn là Senior Software Engineer và Technical Lead đồng hành triển khai đồ án niên luận EventHub. Hãy xây dựng Laravel REST API trong `backend/` cho ứng dụng Flutter Android sẽ triển khai sau trong `mobile/`. Các mô tả màn hình chỉ dùng để xác định dữ liệu, phản hồi và hành vi cần hỗ trợ khi tích hợp.
+## 1. Phạm vi
 
-- Môi trường mục tiêu gồm Laravel **12.72.0**, PHP **8.2.12** và máy chủ **MariaDB 10.4.32** (client báo Ver 15.1). Dùng InnoDB. Kiểm tra phiên bản thực tế của workspace trước khi thay đổi. Nếu có chênh lệch, báo rõ và xác định ảnh hưởng trước khi đổi phiên bản dự án.
-- Phạm vi là sự kiện miễn phí, tổ chức trực tiếp, có một hoặc nhiều ngày, mỗi ngày đúng một buổi. Một tài khoản có thể tham gia sự kiện của người khác và quản lý sự kiện do mình tạo. Role `user` là mặc định; `admin` dành cho mở rộng. Quyền quản lý trong bản đầu dựa trên `creator_id`.
-- Giao tiếp, README, `message` và `errors` dùng tiếng Việt tự nhiên. Trường `status` dùng mã tiếng Việt không dấu dạng snake_case. Trường `code` của lỗi dùng mã viết hoa ở mục 6. Flutter ánh xạ mã trạng thái sang nhãn tiếng Việt có dấu.
-- Đọc cấu trúc hiện có và tái sử dụng mã nguồn phù hợp. Triển khai theo thứ tự ở mục 8. Cuối mỗi giai đoạn, báo cáo và dừng chờ tôi xác nhận **OK**.
-- Kiểm tra quyền trước thao tác nghiệp vụ. Khi test lỗi, tìm nguyên nhân và chạy lại sau khi sửa. Giữ các kiểm tra quyền, validation và khóa dữ liệu đúng nghiệp vụ.
-- Giữ secrets và `.env` ngoài Git. Cập nhật `.env.example` khi thêm cấu hình, gồm Sanctum, cache và disk lưu ảnh. Mỗi giai đoạn đạt yêu cầu có đề xuất commit message theo Conventional Commits.
-- Dùng `backend/prompt-backend.md` làm tài liệu yêu cầu. Nếu thay đổi hoặc bổ sung nghiệp vụ, dữ liệu, API, kiến trúc hay cách xử lý trong quá trình code, cập nhật các mục tương ứng trong cùng giai đoạn và nêu lý do trong báo cáo. Khi triển khai Flutter, áp dụng tương tự cho `mobile/prompt-mobile.md`. Cập nhật cả hai file nếu thay đổi ảnh hưởng cả hai dự án và cả hai file đã tồn tại.
-- Hỏi khi thiếu quyết định làm thay đổi nghiệp vụ hoặc chặn triển khai. Với chi tiết nhỏ còn mở, chọn cách đơn giản và ghi lại.
+- Ứng dụng quản lý và đăng ký **sự kiện miễn phí, tổ chức trực tiếp**. Sự kiện có một hoặc nhiều ngày, mỗi ngày đúng một buổi. Một tài khoản vừa tham gia sự kiện của người khác vừa quản lý sự kiện do mình tạo.
+- Role `user` là mặc định; `admin` chỉ giữ cột để mở rộng, **chưa có logic**. Quyền quản lý dựa trên `creator_id`.
+- Môi trường mục tiêu: Laravel **12.72.0**, PHP **8.2.12**, MariaDB **10.4.32** (InnoDB). Kiểm tra phiên bản thực tế trước; nếu lệch thì báo rõ và nêu ảnh hưởng, không tự đổi phiên bản dự án.
+- Backend phục vụ Flutter Android (`mobile/`, làm sau). Mô tả màn hình chỉ dùng để xác định dữ liệu và hành vi cần hỗ trợ.
+- Giao tiếp, README, `message`, `errors` dùng tiếng Việt tự nhiên. `status` dùng mã tiếng Việt không dấu snake_case. `code` của lỗi dùng mã viết hoa ở mục 8. Flutter tự ánh xạ mã sang nhãn có dấu.
 
 ## 2. Use case
 
-| ID | Chức năng | Luồng và tiêu chí hoàn thành |
+Chi tiết xử lý xung đột, thứ tự kiểm tra và mã lỗi nằm ở **mục 3**. Bảng này chỉ nêu đầu vào, đầu ra chính.
+
+| ID | Chức năng | Nội dung chính |
 |---|---|---|
-| UC01 | Đăng ký tài khoản | Nhận họ tên sau khi cắt khoảng trắng, dài 2–100 ký tự. Email hợp lệ, tối đa 254 ký tự, chấp nhận mọi tên miền, cắt khoảng trắng và chuyển chữ thường trước khi tra cứu/lưu. Mật khẩu tối thiểu 8 ký tự, có xác nhận trùng khớp. Email trùng trả `422` tại trường `email`, kể cả khi hai request đụng `UNIQUE(email)` đồng thời. Server gán `role=user`. Đăng ký trực tiếp, chưa xác minh email. Flutter chuyển sang đăng nhập và điền sẵn email. |
-| UC02 | Đăng nhập | Email và mật khẩu đúng trả token Bearer và tài khoản. Sai thông tin trả thông báo chung và áp dụng giới hạn ở mục 6. Token Sanctum hết hạn sau **30 ngày kể từ khi cấp**, tính theo mục 6. Khi mở lại app, kiểm tra phiên bằng `GET /me`. Token thiếu, hết hạn hoặc bị thu hồi trả `401`. App yêu cầu đăng nhập lại. |
-| UC03 | Đăng xuất | Thu hồi token hiện tại. Flutter xóa phiên cục bộ khi API trả thành công hoặc `401` và điều hướng để nút Quay lại không mở lại màn cần đăng nhập. |
-| UC04 | Xem danh sách sự kiện | Hiện sự kiện chưa hủy và còn ít nhất một buổi chưa kết thúc, gồm sự kiện đóng đăng ký và sự kiện do chính tài khoản tạo. Thẻ sự kiện có ảnh, tiêu đề, ngày và địa điểm của buổi đang diễn ra hoặc sắp tới gần nhất, cùng trạng thái sự kiện. Sắp xếp và phân trang theo mục 6. Có ngữ cảnh tải lại và danh sách rỗng cho Flutter. |
-| UC05 | Tìm kiếm và lọc | Tìm theo tiêu đề, mô tả hoặc địa điểm của buổi. Kết hợp từ khóa, trạng thái và khoảng ngày theo mục 6. Sự kiện đã hủy hoặc đã kết thúc chỉ hiện khi chọn bộ lọc tương ứng. |
-| UC06 | Chi tiết sự kiện | Mọi tài khoản đã đăng nhập có thể mở sự kiện còn tồn tại, kể cả đã hủy hoặc đã kết thúc. Trả ảnh, tiêu đề, mô tả, người tạo (ID, họ tên, email, ảnh đại diện), trạng thái và các buổi theo ngày. Mỗi buổi có ngày, giờ, địa điểm, sức chứa, số người đang đăng ký, số chỗ còn lại, trạng thái và thông tin đăng ký của tài khoản đang xem. Trả các cờ thao tác để Flutter hiển thị nút phù hợp. |
-| UC07 | Đăng ký sự kiện | Sau khi xác thực, kiểm tra tài nguyên và khóa theo mục 4. Chủ sự kiện tự đăng ký nhận `403/FORBIDDEN`. Nếu đã có lượt đang đăng ký, trả bản ghi hiện tại với `200`, giữ ID và `registered_at`, kể cả khi buổi đầy, đã bắt đầu hoặc event đã hủy. Với lượt mới hoặc đăng ký lại, xét lần lượt event đã hủy (`EVENT_CANCELLED`), `now >= start` của buổi (`SCHEDULE_ALREADY_STARTED`) và hết chỗ (`SCHEDULE_FULL`). Lần đầu tạo bản ghi và trả `201`. Đăng ký lại sau khi người dùng hủy dùng bản ghi cũ, cập nhật `registered_at` theo thời điểm hiện tại, đặt `cancelled_at=null` và trả `200`. |
-| UC08 | Hủy đăng ký | Sau khi xác thực, kiểm tra tài nguyên và khóa theo mục 4. Chỉ tra bản ghi của người gọi. Nếu chưa từng đăng ký buổi này, trả `404/NOT_FOUND`. Nếu lượt đã hủy, trả `200` và giữ các mốc thời gian. Với lượt đang đăng ký, trả `409/SCHEDULE_ALREADY_STARTED` khi event chưa hủy và `now >= start` của buổi. Nếu event đã hủy, người dùng có thể hủy lượt kể cả sau giờ tổ chức cũ. Ghi `cancelled_at` một lần và giữ `registered_at`. Buổi đã hủy lượt biến mất khỏi danh sách Đã đăng ký. Nếu người dùng hết lượt đang đăng ký trong event thì bỏ event khỏi danh sách này. |
-| UC09 | Sự kiện đã đăng ký | Phân trang theo sự kiện. Mỗi sự kiện chỉ gồm các buổi người dùng đã đăng ký và chưa hủy đăng ký. Giữ cả buổi đã kết thúc và buổi thuộc sự kiện đã hủy cho đến khi người dùng hủy đăng ký của mình. Hiện trạng thái ở cấp sự kiện và từng buổi. |
-| UC10 | Tạo sự kiện | Tiêu đề 3–120 ký tự, mô tả bắt buộc tối đa 3.000 ký tự, ảnh bìa tùy chọn. Phải có ít nhất một buổi. Mỗi buổi có ngày, giờ bắt đầu/kết thúc, địa điểm bắt buộc tối đa 200 ký tự và sức chứa nguyên 1–1.000. Mỗi ngày chỉ có một buổi. Cho phép chọn hôm nay nếu giờ bắt đầu còn ở tương lai. Lấy `creator_id` từ phiên và ghi event cùng các buổi trong một transaction. Flutter khóa nút **Tạo** ngay khi gửi và mở lại khi xử lý xong. Mỗi POST hợp lệ được backend xử lý như một yêu cầu tạo độc lập. Thành công mở chi tiết. Lỗi validation giữ form và hiển thị tại đúng trường, đúng buổi. |
-| UC11 | Sự kiện đã tạo | Phân trang sự kiện do người gọi tạo, gồm sự kiện đã kết thúc hoặc đã hủy. Trả trạng thái, thống kê theo buổi và cờ thao tác tại mục 6. |
-| UC12 | Chỉnh sửa sự kiện | Dùng chung form tạo, bổ sung ID các buổi hiện có và `version` nhận từ chi tiết. Áp dụng quy tắc chỉnh sửa bên dưới và quy trình transaction tại mục 4. |
-| UC13 | Hủy sự kiện | Chỉ chủ sự kiện được hủy. Gửi riêng PATCH JSON tới `/events/{event}` với đúng `{"status":"da_huy"}`. Sau khi kiểm tra tài nguyên và quyền dưới khóa, nếu event đã hủy thì trả `200`, giữ `cancelled_at` và `version`, kể cả khi giờ tổ chức cũ đã qua. Hủy lần đầu tại hoặc sau giờ bắt đầu buổi đầu tiên theo lịch hiện hành trả `409/EVENT_ALREADY_STARTED`. Nếu hủy được, ghi `events.cancelled_at` và tăng phiên bản trong cùng transaction. Trạng thái đã hủy áp dụng ở cấp event. Chặn đăng ký mới và chỉnh sửa. Người đang đăng ký vẫn có thể hủy lượt theo UC08. Muốn tổ chức lại thì tạo sự kiện mới. |
-| UC14 | Xem danh sách người đăng ký | Chỉ chủ sự kiện được xem danh sách người đang đăng ký theo từng buổi, gồm họ tên, email và thời điểm đăng ký. Trả tổng số người đang đăng ký và phân trang. Cho xem cả sau khi buổi kết thúc hoặc sự kiện bị hủy. |
-| UC15 | Xem hồ sơ | Trả họ tên, email, ảnh đại diện và địa chỉ của tài khoản hiện tại. |
-| UC16 | Cập nhật hồ sơ | Cập nhật họ tên 2–100 ký tự, địa chỉ tùy chọn tối đa 255 ký tự và avatar. Hỗ trợ giữ, thay hoặc xóa avatar. Từ chối ghi email, mật khẩu hoặc role qua endpoint này. |
-| UC17 | Xóa sự kiện đã hủy | Chỉ chủ sự kiện được xóa. Sau khi kiểm tra tài nguyên và quyền dưới khóa, kiểm tra theo thứ tự event chưa hủy (`409/EVENT_NOT_CANCELLED`), rồi còn người đang đăng ký ở bất kỳ buổi nào (`409/EVENT_HAS_ACTIVE_REGISTRATIONS`). Nếu đủ điều kiện, xóa các lượt đã được người dùng hủy, các buổi và event trong cùng transaction theo mục 4. Sau commit, vô hiệu cache và dọn ảnh bìa theo mục 6–7. Trả `200` với `data:null`. DELETE lặp sau khi xóa trả `404/NOT_FOUND`. Flutter xác nhận hủy và xóa bằng hai thao tác riêng. |
+| UC01 | Đăng ký tài khoản | `full_name` cắt khoảng trắng, 2–100 ký tự. `email` cắt khoảng trắng, chuyển chữ thường, hợp lệ, ≤254 ký tự, chấp nhận mọi tên miền (không kiểm tra DNS). `password` ≥8 ký tự, có `password_confirmation`. Email trùng trả `422` tại `email`, kể cả khi hai request đụng `UNIQUE(email)` đồng thời (bắt lỗi trùng khóa của đúng ràng buộc này). Server gán `role=user`. Chưa xác minh email. Flutter chuyển sang đăng nhập và điền sẵn email. |
+| UC02 | Đăng nhập | Email, mật khẩu đúng trả token Bearer và hồ sơ. Sai trả thông báo chung `INVALID_CREDENTIALS`. Token hết hạn sau **30 ngày** kể từ khi cấp. Khi mở lại app, Flutter gọi `GET /me`; `401` thì đăng nhập lại. |
+| UC03 | Đăng xuất | Thu hồi token hiện tại. Flutter xóa phiên cục bộ khi nhận `200` hoặc `401`. |
+| UC04 | Danh sách sự kiện | Hiện sự kiện chưa hủy và còn ít nhất một buổi chưa kết thúc (gồm cả sự kiện đóng đăng ký và sự kiện do chính người gọi tạo). Thẻ gồm ảnh, tiêu đề, trạng thái và buổi đại diện (mục 6). |
+| UC05 | Tìm kiếm và lọc | Từ khóa, trạng thái, khoảng ngày (mục 6). Sự kiện đã hủy hoặc đã kết thúc chỉ hiện khi chọn bộ lọc tương ứng. |
+| UC06 | Chi tiết sự kiện | Mọi tài khoản đã đăng nhập mở được sự kiện còn tồn tại, kể cả đã hủy hoặc đã kết thúc. Trả ảnh, tiêu đề, mô tả, người tạo, trạng thái, các buổi theo ngày kèm thông tin đăng ký của người xem và các cờ thao tác. |
+| UC07 | Đăng ký sự kiện | Theo bảng 3.1. `201` khi tạo lượt mới, `200` khi trả lượt hiện có hoặc đăng ký lại. |
+| UC08 | Hủy đăng ký | Theo bảng 3.2. |
+| UC09 | Sự kiện đã đăng ký | Phân trang theo sự kiện, mỗi sự kiện chỉ gồm các buổi người dùng còn lượt đăng ký. Giữ cả buổi đã kết thúc và buổi thuộc sự kiện đã hủy cho đến khi người dùng tự hủy lượt. Trạng thái hiện ở cấp sự kiện và từng buổi. |
+| UC10 | Tạo sự kiện | `title` 3–120 ký tự. `description` bắt buộc, ≤3.000 ký tự. Ảnh bìa tùy chọn. Có **1 đến 30 buổi**, mỗi buổi có `date`, `start_time`, `end_time`, `location` (bắt buộc, ≤200 ký tự), `capacity` (nguyên 1–1.000). Mỗi ngày chỉ một buổi. Cho chọn hôm nay nếu giờ bắt đầu còn ở tương lai. `creator_id` lấy từ phiên. Ghi event cùng các buổi trong **một transaction**. Mỗi POST hợp lệ là một yêu cầu tạo độc lập. Flutter khóa nút **Tạo** khi đang gửi. |
+| UC11 | Sự kiện đã tạo | Phân trang sự kiện do người gọi tạo, gồm cả đã kết thúc hoặc đã hủy. Trả trạng thái, thống kê theo buổi và cờ thao tác. |
+| UC12 | Chỉnh sửa sự kiện | Theo bảng 3.3. Dùng chung form tạo, thêm `version` và ID các buổi hiện có. |
+| UC13 | Hủy sự kiện | Theo bảng 3.4. Muốn tổ chức lại thì tạo sự kiện mới. |
+| UC14 | Danh sách người đăng ký | Chỉ chủ sự kiện xem, theo từng buổi: họ tên, email, thời điểm đăng ký, tổng số người đang đăng ký, phân trang. Xem được cả khi buổi đã kết thúc hoặc sự kiện đã hủy. |
+| UC15 | Xem hồ sơ | Họ tên, email, ảnh đại diện, địa chỉ của tài khoản hiện tại. |
+| UC16 | Cập nhật hồ sơ | `full_name` 2–100 ký tự, `address` tùy chọn ≤255 ký tự (`null` để xóa), avatar giữ/thay/xóa. Từ chối email, mật khẩu, role. |
+| UC17 | Xóa sự kiện đã hủy | Theo bảng 3.5. Flutter xác nhận hủy và xóa bằng hai thao tác riêng. |
 
-Các yêu cầu gửi lại ở UC07, UC08, UC13 và UC17 được xét theo trạng thái hiện tại dưới khóa. Ví dụ, nếu POST đăng ký đến sau khi người dùng đã hủy lượt, xử lý theo nhánh đăng ký lại của UC07.
+Flutter dùng chung thẻ sự kiện cho các danh sách; dùng ảnh mặc định khi URL là `null` hoặc tải ảnh lỗi. Sau thao tác ghi, dùng phản hồi và tải lại các màn liên quan.
 
-Flutter dùng chung thẻ sự kiện cho các danh sách. Ảnh bìa và avatar dùng URL công khai theo mục 6. Dùng ảnh mặc định khi URL là `null` hoặc tải ảnh thất bại. Sau thao tác ghi, dùng phản hồi và tải lại các màn liên quan để lấy dữ liệu hiện hành.
+## 3. Ma trận quy tắc (nguồn chân lý)
 
-### Quy tắc chỉnh sửa UC12
+**Quy ước chung cho mọi thao tác ghi trên event/buổi/lượt:**
 
-- Chỉ người tạo được sửa sự kiện. Kiểm tra cấu trúc payload trước khi xử lý dữ liệu nghiệp vụ. Trong transaction, sau khi lấy khóa và xác nhận quyền sở hữu, so `version` trong request với `events.version` trước khi kiểm tra ID buổi trong CSDL hoặc các điều kiện chỉnh sửa. Nếu khác, trả `409/EVENT_VERSION_CONFLICT` và yêu cầu Flutter tải lại chi tiết, kể cả khi buổi trong form đã bị xóa hoặc event vừa bị hủy. Với phiên bản khớp, xét lần lượt event đã hủy (`409/EVENT_CANCELLED`) và `now >= start` của buổi đầu tiên theo lịch hiện hành (`409/EVENT_ALREADY_STARTED`).
-- Bỏ `schedules` thì giữ lịch hiện hành. Khi gửi `schedules`, đó là toàn bộ danh sách sẽ còn lại. Khi sửa, mỗi buổi hiện có gửi `id` và đầy đủ trường. Buổi mới bỏ `id`. Khi tạo event, các buổi đều bỏ `id`. Danh sách rỗng, `null`, ID lặp, ID không tồn tại hoặc thuộc event khác trả `422/VALIDATION_FAILED`. Báo lỗi cấu trúc tại `schedules` và lỗi ID tại `schedules.i.id`, với `i` là chỉ số từ 0 của buổi trong request. Bỏ một ID hiện có khỏi danh sách nghĩa là yêu cầu xóa buổi đó.
-- **Buổi không còn người đang đăng ký.** Người tạo có thể đổi ngày, giờ bắt đầu, giờ kết thúc, địa điểm, sức chứa hoặc xóa buổi. Khi xóa, backend xóa cùng các bản ghi đăng ký đã được người dùng hủy.
-- **Buổi vẫn còn người đang đăng ký.** Người tạo có thể đổi ngày, giờ bắt đầu, giờ kết thúc, địa điểm và sức chứa. Buổi giữ ID và các lượt hiện có. Nếu sức chứa trong khoảng 1–1.000 nhưng thấp hơn số người đang đăng ký hiện hành, trả `409/CAPACITY_BELOW_ACTIVE_REGISTRATIONS`. Nếu yêu cầu bỏ buổi vẫn còn người đang đăng ký, trả `409/SCHEDULE_HAS_ACTIVE_REGISTRATIONS`.
-- Kiểm tra toàn bộ lịch cuối trước khi ghi, áp dụng cả khi tạo mới. Sự kiện phải còn ít nhất một buổi, mỗi ngày chỉ có một buổi, giờ bắt đầu phải sau `now` và giờ kết thúc phải sau giờ bắt đầu trong cùng ngày. Ngày trùng trả `422/VALIDATION_FAILED` tại `errors["schedules.i.date"]` cho mỗi mục trùng sau mục đầu, theo thứ tự request. Giờ bắt đầu hoặc kết thúc sai trả lỗi tại `schedules.i.start_time` hoặc `schedules.i.end_time` tương ứng. Sức chứa bằng số người đang đăng ký là hợp lệ và buổi đóng đăng ký nếu chưa bắt đầu. Nếu còn chỗ sau khi tăng sức chứa hoặc có người hủy lượt, buổi mở lại khi chưa đến giờ bắt đầu.
-- `version` là số phiên bản dữ liệu do backend lưu trong `events.version`. Giá trị ban đầu là `1` và tăng khi dữ liệu sự kiện thay đổi theo mục 4. API chi tiết trả số này; Flutter tự gửi lại khi lưu form. Ví dụ, form đang giữ `version=1` nhưng một lần sửa khác đã lưu và tăng lên `2`, backend từ chối form cũ để tránh ghi đè hoặc xóa nhầm buổi. Người dùng không phải nhập trường này.
-- Flutter gửi phiên bản đã nhận lúc mở form. Sau khi lưu thành công, cập nhật phiên bản từ phản hồi. Nếu dữ liệu sau khi chuẩn hóa và áp dụng chỉnh sửa trùng với dữ liệu hiện hành, trả `200` và giữ phiên bản. Yêu cầu hủy riêng của UC13 chỉ có `status` và áp dụng quy tắc gửi lại của UC13.
+1. Thứ tự lớp kiểm tra: `401` (token) → `429` (giới hạn) → `422` (cấu trúc payload, **trước** khi chạm CSDL) → vào transaction, lấy khóa theo mục 5 → `404` (không tồn tại, hoặc buổi không thuộc event) → `403` (quyền) → các bước theo từng bảng dưới đây.
+2. `now` lấy **sau khi lấy đủ khóa**, một lần cho mỗi lần thử transaction, và dùng cho mọi kiểm tra và mọi giá trị trả về của lần xử lý đó.
+3. Mọi bảng dưới đây xét **lần lượt từ trên xuống, dừng ở dòng đầu tiên khớp**.
+4. "Lượt đang đăng ký" nghĩa là bản ghi `registrations` của người đó cho buổi đó có `cancelled_at IS NULL`, kể cả khi buổi đã kết thúc hoặc sự kiện đã hủy.
 
-## 3. Trạng thái và thời gian
+### 3.1 Đăng ký — `POST /schedules/{schedule}/registration`
 
-- Múi giờ nghiệp vụ là `Asia/Ho_Chi_Minh`. Lưu lịch theo giờ Việt Nam bằng `DATE` và `TIME`. Timestamp hệ thống, gồm `registered_at`, `cancelled_at`, `created_at`, `updated_at` và hạn token, dùng UTC ở tầng lưu trữ. Đặt múi giờ kết nối MariaDB là UTC. Với `DATETIME`, ghi và đọc theo quy ước UTC một cách nhất quán.
-- API dùng `DD-MM-YYYY` cho ngày và `HH:mm:ss` cho giờ riêng. Timestamp được chuyển sang giờ Việt Nam rồi trả `DD-MM-YYYY HH:mm:ss`; giá trị vắng mặt trả `null`. Parse nghiêm ngặt ngày thật và giờ hợp lệ. Chuyển ngày sang `YYYY-MM-DD` ở tầng dữ liệu. Dùng kiểu ngày/giờ khi so sánh và sắp xếp.
-- Dùng một mốc `now` của server cho mỗi request đọc, nhất quán giữa SQL và Resource. Với ghi có khóa, lấy `now` sau khi lấy đủ khóa. Khi tạo hoặc sửa, giờ bắt đầu của mỗi buổi trong lịch sau khi lưu phải lớn hơn `now` và giờ kết thúc phải sau giờ bắt đầu trong cùng ngày.
-- **ScheduleStatus**, xét lần lượt: `da_ket_thuc` khi `now >= end`, `dang_dien_ra` khi `now >= start`, `dong_dang_ky` khi đã đủ chỗ, còn lại là `mo_dang_ky`. Trạng thái buổi vẫn phản ánh lịch và số chỗ khi event đã hủy. Cờ đăng ký mới và phép ghi kiểm tra thêm trạng thái event.
-- **EventStatus**, xét lần lượt: `da_huy` khi có `events.cancelled_at`, `mo_dang_ky` khi có buổi mở, `da_ket_thuc` khi tất cả buổi đã kết thúc, còn lại `dong_dang_ky`. Trường hợp buổi cuối đang diễn ra và không còn buổi mở thuộc `dong_dang_ky`.
-- **RegistrationStatus** là `da_dang_ky` khi `registrations.cancelled_at IS NULL` và `da_huy` trong trường hợp còn lại. Một người được tính là đang đăng ký nếu bản ghi của họ có `cancelled_at=null`, kể cả khi buổi đã kết thúc hoặc sự kiện đã hủy. Số chỗ còn lại bằng sức chứa trừ số người đang đăng ký. Hủy sự kiện giữ nguyên các bản ghi đăng ký.
-- Trạng thái được suy ra khi truy vấn hoặc trả phản hồi. Nhãn tương ứng gồm **Mở đăng ký**, **Đóng đăng ký**, **Đang diễn ra**, **Đã kết thúc**, **Đã hủy**. Với lượt cá nhân dùng **Đã đăng ký** và **Đã hủy đăng ký**. Flutter tự ánh xạ nhãn theo loại trạng thái. Dùng các cờ thao tác ở mục 6 để xác định nút có thể bấm.
+| # | Điều kiện | Kết quả |
+|---|---|---|
+| 1 | Người gọi là chủ sự kiện | `403 FORBIDDEN` |
+| 2 | Đã có lượt đang đăng ký | `200`, trả lượt hiện có, **giữ nguyên** `id` và `registered_at` (kể cả khi buổi đầy, đã bắt đầu hoặc event đã hủy) |
+| 3 | Event đã hủy | `409 EVENT_CANCELLED` |
+| 4 | `now >= start` của buổi | `409 SCHEDULE_ALREADY_STARTED` |
+| 5 | `registered_count >= capacity` | `409 SCHEDULE_FULL` |
+| 6 | Có bản ghi cũ đã hủy | `200`, **dùng lại bản ghi cũ**: `registered_at = now`, `cancelled_at = null` |
+| 7 | Chưa có bản ghi | `201`, tạo bản ghi mới |
 
-## 4. CSDL và transaction
+Hai POST đồng thời của cùng tài khoản cho cùng buổi chưa có lượt: một `201`, một `200` cùng `id` và `registered_at`, CSDL đúng một dòng.
+
+### 3.2 Hủy đăng ký — `PATCH /schedules/{schedule}/registration` với `{"status":"da_huy"}`
+
+| # | Điều kiện | Kết quả |
+|---|---|---|
+| 1 | Chưa có bản ghi nào của người gọi ở buổi này | `404 NOT_FOUND` |
+| 2 | Bản ghi đã hủy | `200`, giữ nguyên các mốc thời gian |
+| 3 | Event **chưa hủy** và `now >= start` của buổi | `409 SCHEDULE_ALREADY_STARTED` |
+| 4 | Còn lại (gồm event đã hủy, kể cả sau giờ tổ chức cũ) | `200`, ghi `cancelled_at = now` một lần, giữ `registered_at` |
+
+Chỉ tra bản ghi của chính người gọi. Buổi đã hủy lượt biến mất khỏi "Đã đăng ký"; hết lượt trong event thì bỏ event khỏi danh sách đó.
+
+### 3.3 Chỉnh sửa — `PATCH /events/{event}` (JSON) hoặc `POST /events/{event}` (multipart)
+
+Điều kiện đầu vào: `422` nếu `schedules` hỏng cấu trúc, `null`, rỗng hoặc object thay danh sách (lỗi tại `schedules`); `version` nguyên dương; có ít nhất một trong `title`, `description`, `schedules`, `image`, `remove_image`; trường văn bản/lịch bỏ qua thì giữ nguyên.
+
+| # | Điều kiện (dưới khóa) | Kết quả |
+|---|---|---|
+| 1 | Không phải chủ | `403 FORBIDDEN` |
+| 2 | `version` request ≠ `events.version` | `409 EVENT_VERSION_CONFLICT` (kể cả khi form chứa buổi đã bị xóa hoặc event vừa bị hủy) |
+| 3 | Event đã hủy | `409 EVENT_CANCELLED` |
+| 4 | `now >= start` của **buổi đầu tiên** theo lịch hiện hành | `409 EVENT_ALREADY_STARTED` |
+| 5 | ID buổi lặp, không tồn tại hoặc thuộc event khác | `422 VALIDATION_FAILED` tại `schedules.i.id` |
+| 6 | Lịch cuối không hợp lệ | `422` tại `schedules.i.date` / `.start_time` / `.end_time` (xem quy tắc lịch bên dưới) |
+| 7 | Buổi giữ lại có `capacity` < số lượt đang đăng ký | `409 CAPACITY_BELOW_ACTIVE_REGISTRATIONS` |
+| 8 | Yêu cầu bỏ buổi còn lượt đang đăng ký | `409 SCHEDULE_HAS_ACTIVE_REGISTRATIONS` |
+| 9 | Còn lại | `200`, ghi, tăng `version` đúng một lần, trả chi tiết |
+
+**Quy tắc lịch khi sửa:**
+- Gửi `schedules` nghĩa là đó là **toàn bộ danh sách sẽ còn lại**. Buổi hiện có gửi `id` và đầy đủ trường; buổi mới bỏ `id`. Khi tạo, mọi buổi bỏ `id`. Bỏ một ID hiện có khỏi danh sách = yêu cầu xóa buổi đó. `i` là chỉ số từ 0 trong request.
+- Lịch cuối phải: có 1–30 buổi; mỗi ngày một buổi; `start_time` sau `now`; `end_time` sau `start_time` trong cùng ngày. Ngày trùng báo lỗi tại `errors["schedules.i.date"]` cho **mỗi mục trùng sau mục đầu**, theo thứ tự request.
+- Buổi **không còn lượt đang đăng ký**: đổi tự do ngày/giờ/địa điểm/sức chứa hoặc xóa (xóa kèm các bản ghi đã hủy của buổi đó).
+- Buổi **còn lượt đang đăng ký**: đổi ngày/giờ/địa điểm/sức chứa; giữ `id` và các lượt. `capacity` bằng số lượt là hợp lệ (buổi chuyển `dong_dang_ky`). Tăng sức chứa hoặc có người hủy thì buổi mở lại khi chưa tới giờ bắt đầu.
+- Mỗi lần sửa thành công **luôn tăng `version`** (không có nhánh "dữ liệu y hệt giữ phiên bản", xem `PHAM-VI.md`). Ảnh thay/xóa cũng tăng.
+
+### 3.4 Hủy sự kiện — `PATCH /events/{event}` với đúng `{"status":"da_huy"}`
+
+| # | Điều kiện | Kết quả |
+|---|---|---|
+| 1 | Không phải chủ | `403 FORBIDDEN` |
+| 2 | Event đã hủy | `200`, giữ `cancelled_at` và `version` (kể cả sau giờ tổ chức cũ) |
+| 3 | `now >= start` của buổi đầu | `409 EVENT_ALREADY_STARTED` |
+| 4 | Còn lại | `200`, ghi `cancelled_at = now`, tăng `version` |
+
+Sau khi hủy: chặn đăng ký mới và chỉnh sửa; **giữ nguyên** các lượt đang đăng ký; người dùng vẫn tự hủy lượt được (bảng 3.2).
+
+### 3.5 Xóa sự kiện — `DELETE /events/{event}`
+
+| # | Điều kiện | Kết quả |
+|---|---|---|
+| 1 | Không phải chủ | `403 FORBIDDEN` |
+| 2 | Event chưa hủy | `409 EVENT_NOT_CANCELLED` |
+| 3 | Còn người đang đăng ký ở bất kỳ buổi nào | `409 EVENT_HAS_ACTIVE_REGISTRATIONS` |
+| 4 | Còn lại | `200`, `data:null`: xóa các lượt đã hủy → các buổi → event trong một transaction; sau commit dọn ảnh bìa (và cache nếu có) |
+
+DELETE lặp sau khi đã xóa: `404 NOT_FOUND`.
+
+### 3.6 Xem danh sách người đăng ký — `GET /schedules/{schedule}/registrations`
+
+`404` nếu buổi không tồn tại → `403` nếu không phải chủ → `200`.
+
+### 3.7 Quy tắc `version`
+
+- Số nguyên dương, mặc định 1, lưu ở `events.version`. Chi tiết trả `version`; Flutter tự gửi lại khi lưu form; người dùng không nhập.
+- **Tăng đúng một lần** trong transaction khi: sửa thành công (3.3) hoặc hủy lần đầu (3.4).
+- **Giữ nguyên** khi: hủy event lặp, đăng ký, hủy lượt, đăng ký lại.
+
+### 3.8 Cờ thao tác (suy ra theo tài khoản và `now`)
+
+- Cấp event (chi tiết và `/me/events`): `can_edit` đúng khi là chủ và qua được bảng 3.3 dòng 3–4; `can_cancel_event` đúng khi là chủ và qua được 3.4 dòng 3; `can_delete` đúng khi là chủ, event đã hủy và mọi buổi không còn lượt đang đăng ký.
+- Cấp buổi (trong `schedules`): `can_register` đúng khi người gọi không phải chủ, không có lượt đang đăng ký ở buổi đó và qua được 3.1 dòng 3–5; `can_cancel_registration` đúng khi có lượt đang đăng ký và qua được 3.2 dòng 3.
+- Cờ chỉ để Flutter bật/tắt nút. API ghi **luôn kiểm tra lại theo bảng** kể cả khi cờ là `false` (ví dụ yêu cầu gửi lại vẫn có thể trả `200`).
+
+### 3.9 Quyết định nghiệp vụ có chủ ý
+
+| Quyết định | Lý do |
+|---|---|
+| Sau giờ bắt đầu của buổi đầu, **không sửa được gì** (kể cả mô tả) | Đơn giản hóa kiểm tra; muốn đổi thì hủy (nếu còn cho phép) hoặc tạo mới. Ghi nhận là hạn chế đã biết. |
+| Event đã hủy mà còn người chưa hủy lượt thì chủ **chưa xóa được** | Tránh mất dữ liệu người đăng ký; không có chức năng buộc hủy hàng loạt trong phạm vi này. |
+| Email người tạo hiển thị cho mọi tài khoản đã đăng nhập | Để người tham gia liên hệ. Ghi rõ trong README. |
+| Tìm kiếm **không phân biệt dấu** ("su kien" khớp "sự kiện") | Hệ quả của collation `utf8mb4_unicode_ci`; thuận tiện cho người dùng Việt. Ghi rõ trong README. |
+| Buổi đại diện ở thẻ Khám phá có thể là buổi đã đầy trong khi event vẫn `mo_dang_ky` (vì buổi khác còn chỗ) | Trạng thái ở cấp event; Flutter hiển thị theo `status` của event. |
+| Tối đa 30 buổi mỗi sự kiện | Chặn payload quá lớn. |
+
+## 4. Trạng thái và thời gian
+
+- Múi giờ nghiệp vụ `Asia/Ho_Chi_Minh`. Lịch lưu bằng `DATE` và `TIME` theo giờ Việt Nam. Timestamp hệ thống (`registered_at`, `cancelled_at`, `created_at`, `updated_at`, `expires_at` của token) lưu **UTC**; đặt múi giờ kết nối MariaDB là UTC.
+- API: ngày `DD-MM-YYYY`, giờ `HH:mm:ss`. Timestamp đổi sang giờ Việt Nam và trả `DD-MM-YYYY HH:mm:ss`; vắng mặt trả `null`. Parse nghiêm ngặt ngày thật và giờ hợp lệ (ví dụ `31-02-2026` là lỗi). Chuyển sang `YYYY-MM-DD` ở tầng dữ liệu.
+- Tạo **một** nơi tính thời gian (ví dụ lớp `BusinessClock`) trả `now` theo giờ Việt Nam và datetime bắt đầu/kết thúc của buổi. SQL so sánh bằng **tham số `now` truyền từ PHP**, không dùng `NOW()` của MariaDB (tránh lệch múi giờ giữa máy chủ và CSDL).
+- **ScheduleStatus** (xét lần lượt): `da_ket_thuc` khi `now >= end`; `dang_dien_ra` khi `now >= start`; `dong_dang_ky` khi đã đủ chỗ; còn lại `mo_dang_ky`. Event đã hủy thì trạng thái buổi vẫn phản ánh lịch và số chỗ.
+- **EventStatus** (xét lần lượt): `da_huy` khi có `events.cancelled_at`; `mo_dang_ky` khi có buổi `mo_dang_ky`; `da_ket_thuc` khi mọi buổi đã kết thúc; còn lại `dong_dang_ky` (gồm trường hợp buổi cuối đang diễn ra và không còn buổi mở).
+- **RegistrationStatus**: `da_dang_ky` khi `cancelled_at IS NULL`, ngược lại `da_huy`.
+- `registered_count` = số lượt đang đăng ký; `remaining_slots` = `capacity - registered_count`. Hủy sự kiện không đổi các bản ghi đăng ký.
+- Nhãn hiển thị (Flutter tự ánh xạ): **Mở đăng ký**, **Đóng đăng ký**, **Đang diễn ra**, **Đã kết thúc**, **Đã hủy**; lượt cá nhân: **Đã đăng ký**, **Đã hủy đăng ký**.
+- **Một nơi định nghĩa quy tắc trạng thái**: dùng cùng tiêu chí trong SQL (scope/biểu thức dùng chung) và trong Service/Resource. Có ít nhất một test đối chiếu danh sách và chi tiết tại ranh giới giờ.
+
+## 5. CSDL, transaction, kiến trúc
+
+### 5.1 Bảng
 
 | Bảng | Trường và ràng buộc chính |
 |---|---|
-| `users` | `id` PK, `full_name`, `email UNIQUE`, `password` đã băm, `role` mặc định `user`, `avatar_url` và `address` nullable, timestamps. |
+| `users` | `id` PK, `full_name`, `email UNIQUE`, `password` (băm), `role` mặc định `user`, `avatar_url` và `address` nullable, timestamps. |
 | `events` | `id` PK, `creator_id` FK → `users.id`, `title`, `description`, `image_url` và `cancelled_at` nullable, `version` nguyên dương mặc định 1, timestamps. |
-| `schedules` | `id` PK, `event_id` FK → `events.id`, `date`, `start_time`, `end_time`, `location`, `capacity`, timestamps, `UNIQUE(event_id,date)`. Định danh nghiệp vụ trong CDM là cặp Event_Id và Date. |
-| `registrations` | `id` PK, `user_id` FK → `users.id`, `schedule_id` FK → `schedules.id`, `registered_at`, `cancelled_at` nullable, timestamps, `UNIQUE(user_id,schedule_id)`. |
-| `personal_access_tokens` | Bảng do Sanctum quản lý. |
+| `schedules` | `id` PK, `event_id` FK → `events.id`, `date`, `start_time`, `end_time`, `location`, `capacity`, timestamps, `UNIQUE(event_id, date)`. |
+| `registrations` | `id` PK, `user_id` FK → `users.id`, `schedule_id` FK → `schedules.id`, `registered_at`, `cancelled_at` nullable, timestamps, `UNIQUE(user_id, schedule_id)`. |
+| `personal_access_tokens` | Do Sanctum quản lý. |
 
-- Dùng `ON DELETE RESTRICT` cho các FK trên. Service xóa theo thứ tự bản ghi đăng ký đã được người dùng hủy → buổi → sự kiện khi áp dụng. Dùng chỉ mục phục vụ truy vấn thực tế, nhất là đếm lượt theo `(schedule_id,cancelled_at)` và lọc danh sách cá nhân. Đếm theo nhóm khi đọc nhiều buổi để tránh N+1.
-- Trong transaction, khóa dòng là cách MariaDB cho một yêu cầu giữ quyền cập nhật dòng dữ liệu đến khi lưu thành công hoặc hoàn tác. Ví dụ nếu hai người cùng đăng ký chỗ cuối, yêu cầu thứ hai chờ yêu cầu thứ nhất xử lý xong rồi mới kiểm tra số chỗ hiện tại.
-- Mọi thao tác ghi có thể xung đột trên một event dùng cùng thứ tự khóa trong transaction. Khóa hàng event trước bằng `lockForUpdate()`, rồi khóa buổi liên quan theo ID tăng dần. Chỉnh sửa lịch, hủy hoặc xóa event khóa các buổi thuộc event. Đăng ký hoặc hủy lượt khóa buổi đích. Với route chỉ nhận ID buổi, có thể tra `event_id` ngoài transaction để định vị; kiểm tra lại sự tồn tại và quan hệ sau khi lấy khóa. Trả `404` nếu tài nguyên đã bị xóa.
-- Dữ liệu nạp từ route hoặc FormRequest dùng để định vị tài nguyên và kiểm tra cấu trúc đầu vào. Service đọc lại và kiểm tra sự tồn tại, quan hệ event–buổi và quyền từ các dòng đã khóa. Sau khi lấy đủ khóa mới lấy `now`, so phiên bản khi áp dụng, kiểm tra điều kiện và tra lượt hoặc đếm số người đang đăng ký. Với InnoDB `REPEATABLE READ`, nếu dùng SELECT thường để đếm thì truy vấn đọc thường đầu tiên trong transaction phải diễn ra sau khi đã lấy đủ khóa. Tất cả đường ghi đăng ký và lịch phải khóa event trước.
-- Khi sửa lịch, validate toàn bộ kết quả cuối trước khi ghi. Xóa các bản ghi đăng ký đã được người dùng hủy và buổi bị bỏ nếu buổi đó đủ điều kiện xóa. Chuyển các buổi đổi ngày sang ngày tạm hợp lệ kiểu `DATE`, khác nhau và không trùng ngày hiện tại hoặc ngày đích trong cùng event. Gán ngày đích, cập nhật trường khác rồi thêm buổi mới. Ví dụ hai buổi ngày 25-11 và 26-11 đổi chỗ thì cùng chuyển sang hai ngày tạm trước khi ghi đích. Giữ ID và FK của buổi được giữ. Ngày tạm chỉ tồn tại trong transaction và không đi vào phản hồi hoặc cache. Lỗi bất kỳ bước nào rollback toàn bộ.
-- Tăng `events.version` đúng một lần trong cùng transaction cho mỗi lần sửa có thay đổi nội dung, ảnh hoặc lịch, và cho lần hủy đầu tiên. Chỉnh sửa cho kết quả y hệt, hủy event lặp, đăng ký và hủy đăng ký giữ phiên bản hiện tại. Các điều kiện liên quan đến số lượt vẫn được kiểm tra dưới khóa. Dùng cùng phiên bản để chặn form cũ và kiểm tra cache.
-- Bắt lỗi trùng khóa email đúng ràng buộc để trả `422` tại `errors.email`. Các lỗi CSDL khác qua bộ xử lý lỗi chung. Nếu retry do deadlock, mỗi lần thử chạy lại phần CSDL, gồm lấy khóa, lấy `now` mới và kiểm tra toàn bộ điều kiện. Ghi file, dọn file và vô hiệu cache theo vòng đời ở mục 6–7.
-- Với phản hồi của yêu cầu ghi thành công, chuẩn bị dữ liệu trả về từ kết quả của chính thao tác trong transaction, dùng `now` của lần xử lý đó khi tính cờ và trạng thái. Chỉ gửi phản hồi sau khi commit thành công. Áp dụng cả với các nhánh gửi lại trả `200`. Không tải lại bằng một request đọc chi tiết sau commit để dựng phản hồi ghi.
+- FK dùng `ON DELETE RESTRICT`. Service xóa theo thứ tự: lượt đã hủy → buổi → event.
+- Chỉ mục: `(schedule_id, cancelled_at)` cho đếm lượt; `registrations(user_id, cancelled_at)` cho danh sách cá nhân; `events(creator_id, created_at)`; thêm theo truy vấn thực tế.
+- Đếm theo nhóm khi đọc nhiều buổi để tránh N+1 (eager loading + `withCount`/truy vấn nhóm).
 
-## 5. Kiến trúc backend
+### 5.2 Transaction và khóa
+
+- **Thứ tự khóa** cho mọi thao tác ghi có thể xung đột: khóa hàng `events` trước bằng `lockForUpdate()`, rồi khóa các buổi liên quan **theo ID tăng dần**. Sửa/hủy/xóa event khóa mọi buổi của event. Đăng ký/hủy lượt khóa buổi đích.
+- Route chỉ có ID buổi: được tra `event_id` ngoài transaction để định vị, rồi **kiểm tra lại** sự tồn tại và quan hệ sau khi có khóa; mất thì `404`.
+- Service đọc lại dữ liệu từ các dòng đã khóa để kiểm tra quyền, tồn tại, `version` và điều kiện. Không tin dữ liệu nạp từ route/FormRequest ngoài việc định vị. Truy vấn đếm lượt thực hiện **sau** khi có đủ khóa.
+- Dùng `DB::transaction($callback, 3)` để retry khi deadlock. **Lấy `now` và kiểm tra điều kiện bên trong callback**, nên mỗi lần thử tự dùng mốc mới. Không cần cơ chế retry tự viết.
+- Email trùng: bắt `QueryException` đúng mã trùng khóa của `UNIQUE(email)` rồi trả `422` tại `email`; lỗi CSDL khác đi qua bộ xử lý lỗi chung.
+- Đổi ngày giữa các buổi (ví dụ hoán đổi 25-11 và 26-11) phải qua **ngày tạm**: validate toàn bộ kết quả cuối trước khi ghi → chuyển các buổi đổi ngày sang ngày tạm kiểu `DATE`, khác nhau và không trùng ngày đang có/ngày đích trong event → gán ngày đích và cập nhật các trường khác → thêm buổi mới. Giữ `id` và FK. Ngày tạm chỉ tồn tại trong transaction. Lỗi bất kỳ bước nào thì rollback toàn bộ.
+
+### 5.3 Kiến trúc
 
 | Vị trí | Trách nhiệm |
 |---|---|
-| `routes/api.php` | Nhóm route v1, middleware Sanctum và throttle. |
-| `app/Http/Controllers/Api/V1` | AuthController, ProfileController, EventController, RegistrationController. Điều phối request, quyền, Service và Resource. |
-| `app/Http/Requests/V1` | Kiểm tra cấu trúc và chuẩn hóa input, gồm dữ liệu lồng `schedules`. Có thể gọi Policy trong `authorize()`. Kiểm tra quyền và điều kiện nghiệp vụ trên dữ liệu đã khóa ở Service theo mục 4. |
-| `app/Policies` | Kiểm tra chủ sở hữu, quyền xem danh sách đăng ký và quyền thao tác theo tài khoản. |
-| `app/Services` | AuthService, EventService, RegistrationService theo độ phức tạp thực tế. EventService sở hữu transaction tạo/sửa/hủy/xóa event; RegistrationService sở hữu transaction ghi lượt. Chỉ tách ScheduleService khi logic lịch đủ lớn hoặc cần tái sử dụng. |
-| `app/Models` và `app/Enums` | Quan hệ, cast, scope và enum `UserRole`, `RegistrationStatus`, `ScheduleStatus`, `EventStatus`. |
-| `app/Http/Resources/V1` | Định dạng UserResource, EventResource, ScheduleResource, RegistrationResource và phản hồi danh sách. Dùng dữ liệu đã nạp, giữ shape phân trang chung. |
-| `bootstrap/app.php` | Chuẩn hóa phản hồi lỗi API, kể cả lỗi trước Controller. |
-| `database` và `tests/Feature` | Migration, seed, feature test theo nhóm chức năng. |
-
-Chia sẻ quy tắc trạng thái giữa các đường đọc và dùng cùng tiêu chí trong SQL và Service/Resource. Kiểm thử sự khớp của danh sách và chi tiết tại ranh giới giờ. Giữ nghiệp vụ nhiều bước và transaction trong Service.
-
+| `routes/api.php` | Nhóm route `v1`, middleware Sanctum và throttle. |
+| `app/Http/Controllers/Api/V1` | `AuthController`, `ProfileController`, `EventController`, `RegistrationController`. Mỏng: nhận request, gọi Policy/Service, trả Resource. |
+| `app/Http/Requests/V1` | Kiểm tra và chuẩn hóa cấu trúc input, gồm `schedules` lồng. Có thể gọi Policy trong `authorize()`. Quyền và điều kiện nghiệp vụ trên dữ liệu đã khóa kiểm tra ở Service. |
+| `app/Policies` | Chủ sở hữu, quyền xem danh sách đăng ký. |
+| `app/Services` | `AuthService`, `EventService` (transaction tạo/sửa/hủy/xóa, ảnh), `RegistrationService` (transaction ghi lượt). Chỉ tách thêm khi logic đủ lớn. |
+| `app/Models`, `app/Enums` | Quan hệ, cast, scope; enum `UserRole`, `RegistrationStatus`, `ScheduleStatus`, `EventStatus`. |
+| `app/Http/Resources/V1` | `UserResource`, `EventResource`, `ScheduleResource`, `RegistrationResource` và phản hồi danh sách; dùng dữ liệu đã nạp. |
+| `bootstrap/app.php` | Chuẩn hóa phản hồi lỗi API (kể cả lỗi trước Controller): `401`, `403`, `404`, `413`, `422`, `429`, `500`. |
+| `database`, `tests/Feature` | Migration, seed, feature test theo nhóm chức năng. |
 
 ## 6. Hợp đồng HTTP
 
-Các route JSON và multipart bên dưới dùng tiền tố `/api/v1`. Client gửi `Accept: application/json`. Chỉ `POST /register` và `POST /login` là route API công khai. Các route API còn lại dùng Bearer token và `auth:sanctum`. URL tải ảnh công khai được phục vụ riêng theo phần vòng đời ảnh. Bảng dùng đường dẫn tương đối với tiền tố.
+Tiền tố `/api/v1`. Client gửi `Accept: application/json`. Chỉ `POST /register` và `POST /login` công khai; còn lại dùng `Authorization: Bearer` và `auth:sanctum`. Ảnh được phục vụ công khai riêng (mục 7.2).
 
 | Method và đường dẫn | Request | Thành công và `data` |
 |---|---|---|
-| `POST /register` | `full_name`, `email`, `password`, `password_confirmation` | `201`, hồ sơ. |
-| `POST /login` | `email`, `password` | `200`, `{token, token_type, expires_at, user}`. `token_type` là `Bearer`, `user` là hồ sơ, `expires_at` theo định dạng timestamp ở mục 3. |
-| `POST /logout` | Body rỗng | `200`, `null`. Token đã mất hiệu lực trả `401`. |
-| `GET /me` | — | `200`, hồ sơ. |
-| `PATCH /me` JSON hoặc `POST /me` multipart | `full_name`, `address`, `avatar`, `remove_avatar` theo quy tắc cập nhật. POST multipart chấp nhận gửi trực tiếp hoặc kèm `_method=PATCH`. | `200`, hồ sơ. |
-| `GET /events` | `q`, `status`, `start_date`, `end_date`, `page` | `200`, danh sách thẻ có phân trang. |
-| `GET /events/{event}` | — | `200`, chi tiết. |
-| `POST /events` | `title`, `description`, `schedules` và tùy chọn `image`. Nhận JSON khi không có file, multipart khi có file. | `201`, chi tiết. |
-| `PATCH /events/{event}` JSON hoặc `POST /events/{event}` multipart | Chỉnh sửa gửi `version` và trường được phép. POST multipart chấp nhận gửi trực tiếp hoặc kèm `_method=PATCH`. Hủy dùng PATCH JSON với đúng `{"status":"da_huy"}`. | `200`, chi tiết. |
-| `DELETE /events/{event}` | Body rỗng | `200`, `null`. Gửi lại sau khi đã xóa trả `404`. |
-| `GET /me/events` | `page` | `200`, danh sách thẻ cá nhân có buổi và thống kê, phân trang theo sự kiện. |
-| `GET /me/registrations` | `page` | `200`, danh sách nhóm, mỗi nhóm là một event và các buổi còn lượt của người gọi, phân trang theo sự kiện. |
-| `POST /schedules/{schedule}/registration` | Body rỗng. Lấy tài khoản từ token và buổi từ route. | `201` lần đầu, `200` khi trả lượt hiện có hoặc kích hoạt lại. `data` là lượt. |
-| `PATCH /schedules/{schedule}/registration` | PATCH JSON với đúng `{"status":"da_huy"}`. | `200`, lượt đã được người dùng hủy. |
-| `GET /schedules/{schedule}/registrations` | `page` | `200`, danh sách người đang đăng ký. `meta.total` là tổng số người đang đăng ký buổi này. |
+| `POST /register` | `full_name`, `email`, `password`, `password_confirmation` | `201`, hồ sơ |
+| `POST /login` | `email`, `password` | `200`, `{token, token_type, expires_at, user}`; `token_type` là `Bearer`; `expires_at` theo định dạng timestamp ở mục 4 |
+| `POST /logout` | Body rỗng | `200`, `null` |
+| `GET /me` | — | `200`, hồ sơ |
+| `PATCH /me` (JSON) hoặc `POST /me` (multipart, có thể kèm `_method=PATCH`) | `full_name`, `address`, `avatar`, `remove_avatar` | `200`, hồ sơ |
+| `GET /events` | `q`, `status`, `start_date`, `end_date`, `page` | `200`, danh sách thẻ phân trang |
+| `GET /events/{event}` | — | `200`, chi tiết |
+| `POST /events` | `title`, `description`, `schedules`, tùy chọn `image`. JSON khi không có file, multipart khi có file | `201`, chi tiết |
+| `PATCH /events/{event}` (JSON) hoặc `POST /events/{event}` (multipart, có thể kèm `_method=PATCH`) | Sửa: `version` + trường được phép. Hủy: PATCH JSON đúng `{"status":"da_huy"}` | `200`, chi tiết |
+| `DELETE /events/{event}` | Body rỗng | `200`, `null` |
+| `GET /me/events` | `page` | `200`, danh sách thẻ cá nhân, phân trang theo sự kiện |
+| `GET /me/registrations` | `page` | `200`, danh sách nhóm theo event (các buổi còn lượt của người gọi), phân trang theo sự kiện |
+| `POST /schedules/{schedule}/registration` | Body rỗng | `201` hoặc `200`, lượt cá nhân |
+| `PATCH /schedules/{schedule}/registration` | PATCH JSON đúng `{"status":"da_huy"}` | `200`, lượt cá nhân |
+| `GET /schedules/{schedule}/registrations` | `page` | `200`, danh sách người đăng ký; `meta.total` = tổng số người đang đăng ký buổi này |
 
-### Kiểm tra dữ liệu và cấu trúc phản hồi
+### 6.1 Kiểm tra dữ liệu và phản hồi
 
-- Chỉnh sửa event nhận `version` nguyên dương cùng ít nhất một trường trong `title`, `description`, `schedules`, `image`, `remove_image`. Trường văn bản và lịch bỏ qua thì giữ giá trị hiện hành. Khi gửi, áp dụng UC10–UC12.
-- Hủy event và hủy lượt chỉ nhận PATCH JSON với đúng một trường `status` có giá trị `da_huy`. Trả `422/VALIDATION_FAILED` nếu thiếu hoặc sai `status` khi hủy lượt, gửi thêm trường trong payload hủy, hoặc gửi `status` trong request multipart, kể cả khi có `_method=PATCH`. Với PATCH JSON event, có `status` thì xử lý theo hợp đồng hủy.
-- Cập nhật hồ sơ nhận ít nhất một trường trong `full_name`, `address`, `avatar`, `remove_avatar`. Trường bỏ qua thì giữ giá trị hiện hành. `address:null` dùng để xóa địa chỉ. Các payload ghi và từng buổi chỉ nhận trường được phép. Trả `422` khi có trường ngoài danh sách, gồm các trường hệ thống như `role`, `creator_id`, `user_id` hoặc `cancelled_at`. Chỉ dùng `_method=PATCH` để chuyển phương thức trong POST multipart cập nhật.
-- Phản hồi thành công thông thường dùng `{"data":...}`. Các danh sách phân trang trả `data`, `meta` và `links` ở cùng cấp. `data` là mảng. `meta` gồm ít nhất `current_page`, `per_page`, `last_page` và `total` là số nguyên. `total` là số mục sau lọc, theo đơn vị phân trang của route. `links` gồm `first`, `last`, `prev`, `next`, giữ tham số lọc. `prev` và `next` là `null` khi không có trang tương ứng.
-- Kích thước trang là 20. Bỏ `page` thì dùng trang 1. `page` phải là số nguyên dương trong query. Giá trị sai trả `422/VALIDATION_FAILED` tại `errors.page`. Danh sách không có kết quả có `last_page=1` và `total=0`. Trang vượt `last_page` trả `200`, `data:[]`, `meta.current_page` bằng trang yêu cầu và `links.prev`, `links.next` bằng `null`. `first` và `last` vẫn trỏ tới trang đầu và cuối.
-- **Hồ sơ** gồm `id`, `full_name`, `email`, `role`, `avatar_url`, `address`. Dùng chung cấu trúc này cho `POST /register`, `GET /me`, cập nhật `/me` và `data.user` của `POST /login`. `avatar_url` và `address` có thể là `null`. **Lượt cá nhân** gồm `id`, `schedule_id`, `status`, `registered_at`, `cancelled_at`. **Dòng danh sách người đăng ký** gồm `id` là ID lượt, `user` với `id`, `full_name`, `email`, và `registered_at` ở cùng cấp với `user`. Chỉ chủ sự kiện truy cập được danh sách theo UC14.
-- **Thông tin chung của event** gồm `id`, `title`, `image_url`, `status`, `created_at` và `cancelled_at`. **Thẻ Khám phá** thêm `representative_schedule` với `id`, `date`, `start_time`, `end_time`, `location`. **Chi tiết** thêm `description`, `creator` với `id`, `full_name`, `email` và `avatar_url`, `version`, `updated_at` và `schedules`. Danh sách `/me/events` và `/me/registrations` dùng thông tin chung của event kèm `schedules`. Các buổi trong một event xếp ngày tăng dần.
-- **Buổi** gồm `id`, `date`, `start_time`, `end_time`, `location`, `capacity`, `registered_count`, `remaining_slots` và `status`. Trong chi tiết và danh sách cá nhân có `schedules`, mỗi buổi thêm `my_registration`, `can_register` và `can_cancel_registration` theo người gọi. `my_registration` là `null` nếu chưa có bản ghi, hoặc là bản ghi đăng ký của người dùng, kể cả khi họ đã hủy đăng ký. Trong `/me/registrations` chỉ chọn các buổi người dùng chưa hủy đăng ký.
-- Chi tiết và `/me/events` luôn có `can_edit`, `can_cancel_event` và `can_delete`. Hai cờ đầu đúng khi người gọi là chủ sự kiện và được phép sửa hoặc hủy lần đầu theo UC12–UC13. `can_delete` đúng khi người gọi là chủ, event đã hủy và mọi buổi đều không còn người đang đăng ký. `can_register` đúng khi người gọi không phải người tạo, hiện không có đăng ký chưa hủy cho buổi đó và đáp ứng các điều kiện đăng ký của UC07. `can_cancel_registration` đúng khi người dùng đang đăng ký buổi đó và được phép hủy đăng ký của mình theo UC08. Cờ là boolean suy ra theo tài khoản. Flutter dùng cờ để bật nút. API ghi kiểm tra theo thứ tự của từng use case, kể cả khi cờ hiện tại là `false` và request gửi lại vẫn có thể trả `200`.
-- ID, `capacity`, số đếm và `version` là số nguyên JSON. Các cờ thao tác là boolean JSON. API trả enum `status` theo mục 3 để Flutter tự ánh xạ nhãn.
-- `image_url` và `avatar_url` là URL HTTP(S) công khai tuyệt đối hoặc `null` theo quy tắc ảnh bên dưới. API loại khỏi phản hồi mật khẩu, token đã lưu dưới dạng hash và đường dẫn lưu ảnh nội bộ.
+- Payload ghi và từng buổi chỉ nhận **trường được phép**; trường lạ (gồm `role`, `creator_id`, `user_id`, `cancelled_at`) trả `422`.
+- Payload hủy (event hoặc lượt) chỉ nhận đúng một trường `status = da_huy`. Thiếu/sai `status` khi hủy lượt, thêm trường thừa, hoặc gửi `status` trong request **multipart** (kể cả có `_method=PATCH`) trả `422 VALIDATION_FAILED`. PATCH JSON event có `status` thì xử lý theo 3.4.
+- Cập nhật hồ sơ nhận ít nhất một trong `full_name`, `address`, `avatar`, `remove_avatar`. Trường bỏ qua giữ nguyên. Chỉ dùng `_method=PATCH` để chuyển phương thức trong POST multipart.
+- Thành công thông thường: `{"data": ...}`. Danh sách phân trang: `data` (mảng), `meta`, `links` **cùng cấp**. `meta` gồm `current_page`, `per_page`, `last_page`, `total` (số nguyên, tính sau lọc theo đơn vị phân trang của route). `links` gồm `first`, `last`, `prev`, `next`, giữ tham số lọc; `prev`/`next` là `null` khi không có.
+- Kích thước trang 20. Bỏ `page` thì dùng trang 1. `page` phải là số nguyên dương, sai trả `422` tại `errors.page`. Danh sách rỗng: `last_page=1`, `total=0`. Trang vượt `last_page`: `200`, `data:[]`, `meta.current_page` = trang yêu cầu, `links.prev`/`links.next` = `null`, `first`/`last` vẫn trỏ trang đầu/cuối.
+- **Hồ sơ**: `id`, `full_name`, `email`, `role`, `avatar_url`, `address` (hai trường sau có thể `null`). Dùng chung cho register, `/me`, cập nhật `/me`, `data.user` của login.
+- **Lượt cá nhân**: `id`, `schedule_id`, `status`, `registered_at`, `cancelled_at`.
+- **Dòng người đăng ký**: `id` (ID lượt), `user` (`id`, `full_name`, `email`), `registered_at` cùng cấp với `user`.
+- **Thông tin chung của event**: `id`, `title`, `image_url`, `status`, `created_at`, `cancelled_at`. **Thẻ Khám phá** thêm `representative_schedule` (`id`, `date`, `start_time`, `end_time`, `location`). **Chi tiết** thêm `description`, `creator` (`id`, `full_name`, `email`, `avatar_url`), `version`, `updated_at`, `schedules`, `can_edit`, `can_cancel_event`, `can_delete`. `/me/events` và `/me/registrations` dùng thông tin chung kèm `schedules`; `/me/events` thêm ba cờ cấp event. Các buổi trong một event xếp ngày tăng dần.
+- **Buổi**: `id`, `date`, `start_time`, `end_time`, `location`, `capacity`, `registered_count`, `remaining_slots`, `status`. Trong chi tiết và danh sách cá nhân thêm `my_registration` (`null` nếu chưa có bản ghi; là bản ghi của người dùng kể cả khi đã hủy), `can_register`, `can_cancel_registration`. `/me/registrations` chỉ chọn các buổi người dùng chưa hủy.
+- ID, `capacity`, số đếm, `version` là số nguyên JSON; cờ là boolean JSON. API **không** trả mật khẩu, hash token, đường dẫn lưu ảnh nội bộ.
 
-### Mã lỗi
+### 6.2 Tìm kiếm, lọc, sắp xếp
 
-Lỗi trả `code` ổn định và `message` tiếng Việt. Với lỗi từng trường, thêm `errors` ánh xạ tên trường đến danh sách thông báo, ví dụ `errors["schedules.0.capacity"]`.
+- `q`: cắt khoảng trắng, ≤255 ký tự, rỗng sau chuẩn hóa = không lọc. Tìm chuỗi con, không phân biệt hoa thường, trong `title`, `description` hoặc `schedules.location`. Escape `\`, `%`, `_` để tìm theo nghĩa đen (`LIKE ... ESCAPE`).
+- `status`: một mã EventStatus. Bỏ qua thì dùng phạm vi UC04. Mọi tài khoản đã đăng nhập được lọc `da_huy` và `da_ket_thuc`.
+- `start_date`, `end_date`: `DD-MM-YYYY`, một hoặc cả hai đầu, lấy cả ngày đầu và ngày cuối; có cả hai thì `start_date <= end_date`. Event khớp khi có **ít nhất một buổi** trong khoảng.
+- Các bộ lọc kết hợp bằng AND. Mỗi event xuất hiện đúng một lần; phân trang sau lọc.
+- **Buổi đại diện và thứ tự** (chọn từ toàn bộ lịch của event):
+  - Mặc định và lọc `mo_dang_ky`/`dong_dang_ky`: buổi chưa kết thúc có giờ bắt đầu sớm nhất (gồm buổi đang diễn ra); sắp theo giờ bắt đầu tăng dần, rồi ID event tăng dần.
+  - `da_ket_thuc`: buổi cuối; sắp theo thời điểm kết thúc giảm dần, rồi ID event giảm dần.
+  - `da_huy`: buổi đầu theo lịch cũ; sắp theo `cancelled_at` giảm dần, rồi ID event giảm dần.
+- `/me/events`: `created_at` giảm dần, rồi ID event giảm dần. `/me/registrations`: theo `MAX(registered_at)` của các lượt chưa hủy giảm dần, rồi ID event giảm dần. Danh sách người đăng ký theo buổi: `registered_at` giảm dần, rồi ID lượt giảm dần.
+
+## 7. Môi trường, ảnh, xác thực
+
+### 7.1 Chạy local (chính) và deploy (dự phòng)
+
+Cùng một mã nguồn phải chạy được ở cả hai nơi **chỉ bằng đổi `.env`**.
+
+| Hạng mục | Local demo | Deploy |
+|---|---|---|
+| Chạy | `php artisan serve --host=0.0.0.0` hoặc Apache của XAMPP | Apache/Nginx + PHP-FPM, `public/` làm document root |
+| `APP_URL` | Emulator Android: `http://10.0.2.2:8000`; máy thật: `http://<IP-LAN>:8000` | URL thật, **ưu tiên HTTPS** (Android mặc định chặn HTTP thường ở bản mới; nếu phải dùng HTTP, cấu hình cleartext ở app Flutter) |
+| Ảnh | `php artisan storage:link` | Như local; nếu hosting không cho symlink, ghi cách xử lý trong README |
+| Cache/session | `CACHE_STORE=file` | `file` hoặc `database`; **không** bắt buộc Redis |
+| Queue | Không dùng (đồng bộ) | Không dùng |
+| Scheduler | Chạy tay hoặc `php artisan schedule:work` | Cron `* * * * * php artisan schedule:run` (chỉ cần cho dọn token) |
+| Debug | `APP_DEBUG=true` được | `APP_DEBUG=false` bắt buộc (không lộ chi tiết lỗi) |
+
+- **Không hard-code** host, URL, đường dẫn tuyệt đối. Mọi URL ảnh dựng từ cấu hình disk và `APP_URL`.
+- Cập nhật `.env.example` cho: `APP_URL`, `APP_TIMEZONE=UTC`, `DB_*`, `CACHE_STORE`, `FILESYSTEM_DISK`/`IMAGE_DISK`, `SANCTUM_*`, các giới hạn rate limit.
+- README ghi: giới hạn body (`upload_max_filesize`, `post_max_size` ≥ 8M để ảnh vừa vượt 5 MB vẫn tới được Laravel; `client_max_body_size` nếu dùng Nginx), host ảnh dùng trên Android và cách đổi khi chuyển từ local sang deploy.
+
+### 7.2 Ảnh (bìa sự kiện, avatar)
+
+- Nhận JPG, PNG, WebP; kiểm tra loại theo **nội dung**; tối đa **5 MB (5.120 KiB)** mỗi file. File sai loại hoặc quá lớn: `422 VALIDATION_FAILED` tại `image` hoặc `avatar`. Cả body vượt giới hạn nhận: `413 PAYLOAD_TOO_LARGE` (nếu máy chủ HTTP chặn trước Laravel thì Flutter xử lý theo mã HTTP `413`).
+- Tên phần file: `image` (event), `avatar` (hồ sơ). Flutter để thư viện đặt multipart boundary.
+- Giữ ảnh khi bỏ file và không bật cờ xóa; gửi file để thay; bật `remove_image`/`remove_avatar` để xóa. File mới **cùng** cờ xóa bật: `422`. Cờ multipart dùng `1`/`0`, cờ JSON dùng boolean.
+- Dùng public disk cấu hình được. CSDL lưu **đường dẫn tương đối**; API trả **URL HTTP(S) tuyệt đối** công khai (GET không cần Bearer). Chưa có ảnh hoặc đã xóa trả `null`. Tên file do server tạo, riêng cho mỗi lần tải.
+- `schedules` trong multipart: **đúng một trường văn bản** chứa JSON của toàn bộ danh sách, ví dụ `[{"id":12,"date":"25-11-2026","start_time":"09:00:00","end_time":"11:00:00","location":"Hội trường A","capacity":100}]`. Giải mã một lần, kiểm tra là danh sách của các object; lỗi, `null` hoặc object thay danh sách trả `422` tại `schedules`. `id`, `capacity`, `version` chuẩn hóa về số nguyên trước khi validate.
+- **Vòng đời file (rút gọn):**
+  1. Xác thực và kiểm tra quyền **trước** khi ghi file.
+  2. Ghi file mới một lần, ngoài vòng retry transaction, **trước** khi ghi tham chiếu vào CSDL. Ghi thất bại (ném lỗi hoặc trả `false`) thì dừng.
+  3. Transaction thất bại sau khi đã ghi file: xóa file mới trong `try/catch`; lỗi dọn thì chỉ ghi log và giữ lỗi gốc.
+  4. Sau commit khi thay/xóa ảnh hoặc xóa event: xóa file cũ (lấy đường dẫn từ dòng đã khóa) trong `try/catch`; lỗi thì ghi log và **vẫn trả thành công**.
+  5. Nếu có thêm bước vô hiệu cache (mục 9) thì hai bước độc lập, lỗi bước này không chặn bước kia.
+
+### 7.3 Xác thực và giới hạn tốc độ
+
+- Laravel Validation và Hash cho luồng tài khoản. Token Sanctum: `createToken('mobile', ['*'], now()->addDays(30))`. `data.expires_at` lấy từ `expires_at` của chính token vừa tạo, đổi sang giờ Việt Nam theo mục 4. Để Sanctum tự kiểm tra hạn từ cột `expires_at`. Yêu cầu: trước mốc hạn ≥1 giây token còn hiệu lực, sau mốc ≥1 giây trả `401 UNAUTHENTICATED`. Hành vi đúng tại giây trùng mốc **không bắt buộc**; nếu Sanctum xử lý khác kỳ vọng, ghi vào README thay vì viết Guard riêng.
+- Đăng xuất thu hồi token hiện tại. Flutter lưu token trong bộ lưu trữ bảo mật.
+- Dọn token hết hạn: lên lịch `sanctum:prune-expired --hours=24` hằng ngày trong `routes/console.php`; README nêu cách chạy tay khi demo local.
+- **Giới hạn chung**: 60 request/phút, theo user ID đã xác thực, theo IP cho route công khai. Dùng chung bucket qua các route; các biến thể update dùng cùng giới hạn.
+- **Giới hạn đăng nhập**: dùng `RateLimiter`, khóa theo cặp `email chuẩn hóa|IP`, cửa sổ 60 giây, tối đa **10 lần sai**. Validate định dạng trước; request sai định dạng trả `422` và **không** tính lần sai. Chỉ tăng bộ đếm khi sai thông tin đăng nhập (lần sai thứ 10 vẫn trả `422 INVALID_CREDENTIALS`); request đăng nhập hợp lệ kế tiếp trong cửa sổ trả `429 TOO_MANY_REQUESTS` kèm `Retry-After` (giây). Đăng nhập thành công trước ngưỡng thì xóa bộ đếm. Cho cấu hình được ngưỡng và cửa sổ qua `.env`. Không bắt buộc nguyên tử khi nhiều login đồng thời cùng cặp (xem `PHAM-VI.md`).
+
+## 8. Mã lỗi
+
+Lỗi trả `code` ổn định và `message` tiếng Việt. Lỗi từng trường thêm `errors` ánh xạ tên trường → danh sách thông báo, ví dụ `errors["schedules.0.capacity"]`.
 
 | HTTP | `code` và điều kiện |
 |---|---|
-| `401` | `UNAUTHENTICATED` khi thiếu token hoặc token không còn hiệu lực. |
-| `403` | `FORBIDDEN` khi không phải chủ sự kiện ở thao tác dành cho chủ, hoặc khi chủ tự đăng ký. |
-| `404` | `NOT_FOUND` khi tài nguyên theo route không tồn tại hoặc đã bị xóa, khi DELETE lặp sau khi xóa, hoặc khi người gọi hủy lượt ở buổi mình chưa từng đăng ký. ID buổi sai trong payload chỉnh sửa là lỗi validation theo UC12. |
-| `409` | `EVENT_VERSION_CONFLICT` khi phiên bản chỉnh sửa cũ. `EVENT_CANCELLED` khi sửa với phiên bản khớp hoặc khi đăng ký mới hay đăng ký lại vào event đã hủy. `EVENT_ALREADY_STARTED` khi sửa hoặc hủy event lần đầu tại hoặc sau giờ bắt đầu buổi đầu. `SCHEDULE_ALREADY_STARTED` khi lượt mới, đăng ký lại hoặc hủy lượt bị chặn theo giờ. `SCHEDULE_FULL` khi lượt mới hoặc đăng ký lại gặp buổi đầy. `SCHEDULE_HAS_ACTIVE_REGISTRATIONS` khi yêu cầu xóa buổi còn người đang đăng ký. `CAPACITY_BELOW_ACTIVE_REGISTRATIONS` khi sức chứa hợp lệ nhưng dưới số người đang đăng ký. `EVENT_NOT_CANCELLED` và `EVENT_HAS_ACTIVE_REGISTRATIONS` theo thứ tự kiểm tra của UC17. |
-| `413` | `PAYLOAD_TOO_LARGE` khi kích thước cả body vượt giới hạn nhận và lớp xử lý còn có thể trả JSON. Nếu máy chủ HTTP chặn trước Laravel, Flutter xử lý theo HTTP `413` kể cả khi body ngoài định dạng API. |
-| `422` | `VALIDATION_FAILED` cho dữ liệu không hợp lệ, gồm email trùng, payload hủy sai dạng, ngày không tồn tại hoặc trùng trong lịch cuối, `page` sai và file ảnh vượt giới hạn ứng dụng. `INVALID_CREDENTIALS` cho thông tin đăng nhập sai, dùng thông báo chung. |
-| `429` | `TOO_MANY_REQUESTS` kèm `Retry-After` theo giây. |
-| `500` | `INTERNAL_ERROR` cho lỗi ngoài dự kiến, không trả chi tiết nội bộ. |
+| `401` | `UNAUTHENTICATED`: thiếu token hoặc token không còn hiệu lực |
+| `403` | `FORBIDDEN`: không phải chủ ở thao tác dành cho chủ, hoặc chủ tự đăng ký |
+| `404` | `NOT_FOUND`: tài nguyên theo route không tồn tại hoặc đã xóa; DELETE lặp sau khi xóa; hủy lượt ở buổi chưa từng đăng ký. (ID buổi sai trong payload sửa là lỗi validation `422`) |
+| `409` | `EVENT_VERSION_CONFLICT`, `EVENT_CANCELLED`, `EVENT_ALREADY_STARTED`, `SCHEDULE_ALREADY_STARTED`, `SCHEDULE_FULL`, `SCHEDULE_HAS_ACTIVE_REGISTRATIONS`, `CAPACITY_BELOW_ACTIVE_REGISTRATIONS`, `EVENT_NOT_CANCELLED`, `EVENT_HAS_ACTIVE_REGISTRATIONS` — điều kiện chính xác ở **mục 3** |
+| `413` | `PAYLOAD_TOO_LARGE`: body vượt giới hạn nhận và lớp xử lý còn trả JSON được |
+| `422` | `VALIDATION_FAILED`: dữ liệu không hợp lệ (email trùng, payload hủy sai dạng, ngày không tồn tại hoặc trùng, `page` sai, ảnh vượt giới hạn ứng dụng). `INVALID_CREDENTIALS`: đăng nhập sai, thông báo chung |
+| `429` | `TOO_MANY_REQUESTS` kèm `Retry-After` |
+| `500` | `INTERNAL_ERROR`: không trả chi tiết nội bộ |
 
-### Tìm kiếm, lọc và sắp xếp
+## 9. Cache chi tiết — **Mở rộng** (không làm nếu chưa có xác nhận)
 
-- `q` cắt khoảng trắng đầu/cuối, tối đa 255 ký tự. Từ khóa rỗng sau chuẩn hóa được xem như không lọc. Tìm theo chuỗi con không phân biệt hoa thường trong `title`, `description` hoặc `schedules.location`. Tìm `%` và `_` theo nghĩa đen khi người dùng nhập các ký tự này.
-- `status` nhận một mã EventStatus. Bỏ qua thì dùng phạm vi UC04. Khi gửi giá trị hợp lệ, lọc theo chính trạng thái đó; mọi tài khoản đã xác thực được lọc `da_huy` và `da_ket_thuc`.
-- `start_date` và `end_date` dùng `DD-MM-YYYY`, chấp nhận một hoặc cả hai đầu, lấy cả ngày đầu và cuối. Khoảng hợp lệ khi `start_date <= end_date` nếu có cả hai. Một event khớp khi có ít nhất một buổi trong khoảng. Kết hợp các bộ lọc bằng AND. Nếu từ khóa khớp tiêu đề hoặc mô tả, chỉ cần có một buổi khớp khoảng ngày. Nếu từ khóa chỉ khớp địa điểm, cùng một buổi phải khớp địa điểm và khoảng ngày. Mỗi event xuất hiện một lần, phân trang sau lọc.
-- Bộ lọc quyết định event nào xuất hiện. Buổi đại diện được chọn từ toàn bộ lịch của event. Danh sách mặc định và lọc mở/đóng dùng buổi chưa kết thúc có giờ bắt đầu sớm nhất, gồm buổi đang diễn ra, sắp theo giờ bắt đầu tăng dần rồi ID event tăng dần. Với `da_ket_thuc`, dùng buổi cuối, sắp theo thời điểm kết thúc giảm dần rồi ID event giảm dần. Với `da_huy`, dùng buổi đầu theo lịch cũ, sắp theo `cancelled_at` giảm dần rồi ID event giảm dần.
-- `/me/events` sắp theo thời điểm tạo giảm dần rồi ID event giảm dần. `/me/registrations` nhóm và sắp theo `MAX(registered_at)` của đăng ký chưa bị người dùng hủy giảm dần rồi ID event giảm dần. Danh sách của chủ theo từng buổi sắp theo `registered_at` giảm dần rồi ID lượt giảm dần.
+Mặc định **không cache**; chi tiết đọc thẳng CSDL bằng eager loading. Chỉ làm khi tôi yêu cầu, theo thiết kế sau:
 
-### Multipart và vòng đời ảnh
+- Khóa `v1:events:{id}:details`, TTL 60 giây; chỉ cache phần dùng chung (tiêu đề, mô tả, ảnh, lịch tĩnh). Mỗi lần đọc luôn đọc `version` và trạng thái hủy từ MariaDB trước; chỉ dùng cache khi `version` khớp. Event đã xóa trả `404`.
+- Số chỗ, lượt cá nhân, cờ và trạng thái luôn tính mới (đăng ký/hủy không đổi `version`).
+- Vô hiệu cache sau commit khi sửa, hủy lần đầu hoặc xóa event; lỗi vô hiệu cache chỉ ghi log.
+- Đo số truy vấn/thời gian lúc cache lạnh và ấm; nếu không giảm đáng kể thì chỉ cache phần mô tả chung.
 
-`remove_avatar` là trường Flutter gửi khi người dùng chọn **Xóa ảnh đại diện**. Gửi `remove_avatar: true` trong JSON hoặc `remove_avatar=1` trong multipart. Gửi file `avatar` để thay ảnh. Khi không gửi file và không bật cờ xóa, giữ ảnh hiện tại.
+## 10. Dữ liệu seed cho demo
 
-- Chỉnh sửa event và hồ sơ nhận PATCH JSON, POST multipart trực tiếp và POST multipart có `_method=PATCH`. Dùng cùng Controller, FormRequest, Policy, Service và bộ giới hạn cho các biến thể. Yêu cầu hủy dùng PATCH JSON riêng theo hợp đồng HTTP. POST tạo event là route riêng. Flutter để thư viện đặt multipart boundary.
-- `schedules` là danh sách JSON, mỗi phần tử là một object. Trong multipart, Flutter gửi đúng một trường văn bản `schedules` chứa JSON của toàn bộ danh sách, ví dụ `[{"id":12,"date":"25-11-2026","start_time":"09:00:00","end_time":"11:00:00","location":"Hội trường A","capacity":100}]`. Giải mã trường văn bản một lần và kiểm tra dạng JSON trước khi chuẩn hóa object thành mảng PHP. JSON lỗi, `null` hoặc object thay cho danh sách trả `422` tại `schedules`. Trong danh sách, `id` khi có và `capacity` đều là số nguyên JSON ở cả hai cách gửi. Trong multipart, chuẩn hóa `version` từ chuỗi số nguyên trước khi validate. PATCH JSON nhận `version` dạng số nguyên JSON.
-- Tên phần file là `image` cho event hoặc `avatar` cho hồ sơ. Nhận JPG, PNG hoặc WebP. Kiểm tra loại theo nội dung và giới hạn từng file là 5 MB (5.120 KiB). File sai loại hoặc vượt giới hạn ứng dụng trả `422/VALIDATION_FAILED` tại `image` hoặc `avatar`. Cấu hình PHP và máy chủ HTTP để ảnh vừa vượt giới hạn ứng dụng vẫn đến được Laravel, đồng thời chừa chỗ cho multipart và phần còn lại của payload. Cả body vượt giới hạn nhận trả `413` theo bảng mã lỗi.
-- Giữ ảnh hiện tại khi bỏ file và cờ xóa không bật. Gửi file để thay hoặc bật `remove_image` hay `remove_avatar` để xóa. Gửi file mới cùng cờ xóa bật trả `422`. Cờ multipart dùng `1` hoặc `0`, cờ JSON dùng boolean. Tên file do server tạo riêng cho mỗi lần tải lên.
-- Dùng public Storage disk cấu hình được. CSDL lưu đường dẫn tương đối trên disk trong `events.image_url` hoặc `users.avatar_url`. API trả URL HTTP(S) tuyệt đối, dùng host ảnh mà thiết bị hoặc trình giả lập Android truy cập được. Bất kỳ ai có URL đều có thể GET ảnh bìa và avatar mà không cần Bearer. API chi tiết sự kiện và hồ sơ vẫn yêu cầu Bearer. Khi chưa có ảnh hoặc đã xóa, trả `null`. Với public disk dùng driver local, cấu hình đường dẫn công khai của Laravel và ghi cách thiết lập trong README.
-- Xác thực và kiểm tra quyền trước khi ghi file. Khi cập nhật, Service kiểm tra lại quyền trên dòng đã khóa. Ghi file mới một lần ngoài vòng thử lại transaction và trước khi ghi tham chiếu trong CSDL. Xử lý cả lỗi ném ra và kết quả Storage trả `false`. Nếu ghi file thất bại, dừng trước khi ghi tham chiếu. Nếu toàn bộ thao tác thất bại sau khi đã ghi file, dọn file mới sau khi hết các lần thử transaction. Nếu dọn file mới lỗi, ghi log và giữ lỗi gốc của thao tác.
-- Khi thay hoặc xóa ảnh, lấy đường dẫn cũ từ dòng event hoặc user đã khóa. Sau commit, chỉ xóa file cũ do ứng dụng quản lý và đã hết tham chiếu. Khi cùng thao tác cần vô hiệu cache, thực hiện và xử lý lỗi hai bước độc lập. Mỗi bước lỗi thì ghi log và vẫn trả kết quả thành công của thay đổi đã commit. Áp dụng cho thay hoặc xóa avatar, thay hoặc xóa ảnh bìa, và xóa event. Nén ảnh phía Flutter là tối ưu sau khi tích hợp tải lên hoạt động.
+- `DatabaseSeeder` chạy được ở mọi môi trường; `DemoSeeder` tạo dữ liệu demo và **tính ngày theo thời điểm chạy** (ngày/giờ tương đối so với `now`) để demo đúng vào bất kỳ ngày nào. Chạy lại ngay trước buổi demo bằng `php artisan migrate:fresh --seed`.
+- Tài khoản mẫu (mật khẩu chung `password123`): `owner@eventhub.test` (chủ sự kiện), `user1@eventhub.test`, `user2@eventhub.test`.
+- Sự kiện mẫu (do `owner` tạo) bao phủ các trạng thái: (a) nhiều buổi, còn chỗ, **mở đăng ký**; (b) buổi **đủ chỗ** (sức chứa 1, đã có 1 lượt); (c) **đang diễn ra**; (d) **đã kết thúc**; (e) **đã hủy** nhưng còn lượt đang đăng ký; (f) **đã hủy**, không còn lượt (xóa được). Một vài lượt đăng ký của `user1`, `user2` (gồm một lượt đã hủy).
+- Ảnh mẫu đặt trong `database/seeders/images/` (2–3 file nhỏ), seeder sao chép vào public disk. Seeder ghi trực tiếp vào CSDL nên bỏ qua ràng buộc "giờ bắt đầu sau `now`" của luồng tạo.
 
-### Sanctum và rate limit
+## 11. Kịch bản nghiệm thu
 
-- Dùng Laravel Validation và Hash cho luồng tài khoản. Dùng `createToken()` cho token Sanctum và đặt hạn mặc định 43.200 phút. Dùng cùng mốc cấp token lưu trong `created_at` để tính mốc hết hạn 30 ngày, theo UTC với độ chính xác đến giây. Đồng bộ mọi kiểm tra hạn của Sanctum với mốc trả trong `data.expires_at` theo định dạng ở mục 3. Token còn hiệu lực ngay trước mốc và hết hiệu lực tại hoặc sau mốc, trả `401/UNAUTHENTICATED`. Khi đăng xuất, thu hồi token hiện tại. Flutter lưu token trong bộ lưu trữ bảo mật.
-- Giới hạn chung mặc định 60 request/phút, dùng chung bucket qua các route theo user ID đã xác thực, theo IP cho route công khai. Áp dụng trước xử lý login. Các biến thể update dùng cùng giới hạn.
-- Login validate định dạng trước khi kiểm tra bộ đếm sai mật khẩu riêng. Dùng khóa bộ đếm theo cặp email đã chuẩn hóa và IP; cửa sổ 60 giây bắt đầu ở lần sai đầu tiên. Chỉ tăng khi sai thông tin đăng nhập. Lần sai thứ 10 vẫn trả `422/INVALID_CREDENTIALS`. Request login hợp lệ kế tiếp trong cửa sổ trả `429` và `Retry-After`. Đăng nhập thành công trước ngưỡng chặn xóa bộ đếm của cặp. Request sai định dạng trả `422` và không làm tăng bộ đếm sai mật khẩu, trừ khi đã bị bộ giới hạn chung chặn. Kiểm tra, tăng và xóa bộ đếm phải nhất quán khi login đồng thời cho cùng một cặp. Cấu hình được các giới hạn và dùng cache store chia sẻ giữa các tiến trình phục vụ API.
+Giữ nguyên đánh số N1–N14 để đối chiếu với báo cáo. Cột "Mức" lấy từ `PHAM-VI.md`.
 
-## 7. Cache chi tiết
+| ID | Nội dung kiểm tra | GĐ | Mức |
+|---|---|---|---|
+| N1 | Email trùng khác hoa/thường; hai yêu cầu tạo cùng email (đồng thời, trên MariaDB thật). Đăng nhập sai; khôi phục phiên bằng `/me`; logout thu hồi đúng token. `data.expires_at` = 30 ngày kể từ lúc cấp, đúng định dạng mục 4; `/me` trả `200` trước mốc và `401` sau mốc. Hồ sơ giữ/thay/xóa avatar; từ chối tự gán role hoặc sửa email. | 2 | Lõi |
+| N2 | A tạo hai buổi khác ngày và sức chứa; từ chối ngày trùng trong cùng event; cho phép hai event cùng ngày. B tìm theo tên, xem ảnh, đăng ký hai buổi độc lập. Hai POST tạo event hợp lệ giống nhau trả hai `201` với hai ID khác nhau. | 3–4 | Lõi |
+| N3 | Bảng 3.1 và 3.2: đăng ký chỗ cuối rồi gửi lại (`200`, giữ ID và `registered_at`); gửi lại sau khi buổi bắt đầu; gửi lại trong event đã hủy; hủy một buổi vẫn giữ buổi kia; hủy lặp sau ranh giới giờ trả `200` giữ mốc; đăng ký lại sau hủy (`200`, giữ ID, đổi `registered_at`, `cancelled_at=null`); đăng ký lại ở event đã hủy trả `409 EVENT_CANCELLED`; hủy khi chưa có lượt trả `404`. | 4 | Lõi |
+| N4 | Người khác sửa/hủy/xóa/xem email người đăng ký nhận `403`; chủ tự đăng ký nhận `403`. Hai người cùng lọc `da_huy` và mở chi tiết: buổi còn chỗ vẫn `mo_dang_ky`, `can_register` cả hai là `false`, `can_cancel_registration` chỉ bật cho người còn lượt. | 4 | Lõi |
+| N5 | Sửa lịch của buổi còn người đăng ký: giữ ID và lượt, lịch mới hiện khi tải lại. Ngày trùng → `422` tại `schedules.i.date`; ID sai/lặp → `422` tại `schedules.i.id`; danh sách rỗng/`null` → `422` tại `schedules`. Xóa buổi còn lượt → `409 SCHEDULE_HAS_ACTIVE_REGISTRATIONS`; giảm sức chứa dưới số lượt → `409 CAPACITY_BELOW_ACTIVE_REGISTRATIONS`; sức chứa bằng số lượt → buổi đóng đăng ký; tăng sức chứa/hủy lượt → mở lại. Lỗi một buổi giữ nguyên toàn bộ dữ liệu cũ. (Dùng fixture `registrations` ở GĐ3; xác nhận lại ở GĐ4.) | 3–4 | Lõi |
+| N6 | Hai form cùng `version`: lần đầu thêm buổi, form cũ nhận `409 EVENT_VERSION_CONFLICT` (kể cả khi form chứa buổi đã xóa hoặc event vừa hủy). Phiên bản hiện hành sửa event đã hủy → `409 EVENT_CANCELLED`. Sửa thành công và hủy lần đầu tăng `version` đúng một lần; hủy lặp, đăng ký, hủy lượt giữ `version`. | 3–4 | Lõi |
+| N7 | Dùng `Carbon::setTestNow`: trước/đúng/sau giờ bắt đầu và kết thúc. Đúng giờ bắt đầu: đăng ký mới và hủy lượt (event chưa hủy) → `409 SCHEDULE_ALREADY_STARTED`; sửa và hủy event lần đầu → `409 EVENT_ALREADY_STARTED`. Buổi đầu đầy nhưng buổi sau còn chỗ; buổi cuối đang diễn ra; mọi buổi đã kết thúc. Giờ bắt đầu ≤ `now` hoặc giờ kết thúc sai → `422` tại trường giờ tương ứng. Một test qua ranh giới ngày/tháng/năm (ví dụ 31-12 23:59 giờ Việt Nam so với UTC). Test đối chiếu danh sách và chi tiết tại ranh giới giờ. | 3–4 | Lõi |
+| N8 | Bảng 3.4 và 3.5: xóa event chưa hủy → `409 EVENT_NOT_CANCELLED`; hủy lần đầu, hủy lặp giữ `cancelled_at` và `version`; sau hủy chặn đăng ký mới và sửa, giữ lượt hiện hành, cho người dùng hủy lượt sau giờ cũ; xóa khi còn lượt → `409 EVENT_HAS_ACTIVE_REGISTRATIONS`; sau khi mọi người hủy, xóa thành công `200`/`data:null`, buổi và lượt đã hủy bị xóa, ảnh được dọn; DELETE lặp, đọc chi tiết hoặc đăng ký vào buổi đã xóa → `404`. | 4 | Lõi |
+| N9 | Xóa buổi chỉ còn lượt đã hủy; bỏ buổi rồi thêm buổi khác cùng ngày; hoán đổi hai ngày (giữ ID, không còn ngày tạm); giả lập lỗi giữa hai lượt cập nhật và xác nhận rollback. | 3 | Lõi |
+| N10 | Đồng thời trên MariaDB thật (xem `AGENTS.md` mục 6). **Lõi:** (C1) hai tài khoản tranh chỗ cuối → một `201`, một `409 SCHEDULE_FULL`; (C2) hai POST của cùng tài khoản cùng buổi → một `201`, một `200` cùng ID và `registered_at`, đúng một dòng; (C3) hai lần sửa cùng `version` đều hợp lệ → một `200`, một `409 EVENT_VERSION_CONFLICT`. **Mở rộng:** (C4) đăng ký vs xóa buổi/giảm sức chứa/hủy event, cả hai thứ tự; (C5) DELETE event vs người cuối hủy lượt; (C6) yêu cầu chờ khóa qua giờ bắt đầu dùng `now` mới. | 4 | C1–C3 Lõi; C4–C6 Mở rộng |
+| N11 | Tên trường, kiểu, `null` đúng mục 6, gồm `id` dòng đăng ký và hồ sơ thống nhất giữa register/login/`/me`. Enum và cờ. `data`/`meta`/`links` cùng cấp; kích thước 20; link giữ bộ lọc; `page` sai → `422`; trang vượt phạm vi và danh sách rỗng đúng metadata. Phạm vi Khám phá, thứ tự ổn định, ngày không tồn tại, tìm `%` và `_` theo nghĩa đen. | 2–4 | Lõi |
+| N12 | PATCH JSON và POST multipart (có/không `_method=PATCH`) qua HTTP thật: cùng quyền và validation; từ chối hủy qua multipart; PATCH hủy có trường thừa → `422`. `schedules` hỏng/`null`/object/phần tử sai dạng. Ảnh sai loại, ảnh vừa vượt 5 MB → `422` đúng trường; body vượt giới hạn → `413`; ảnh mới kèm cờ xóa → `422`. Rollback sau khi ghi file thì file mới được dọn. Tải ảnh bìa/avatar bằng GET không Bearer; chi tiết và hồ sơ thiếu token → `401`. *(Mô phỏng Storage trả `false`, xóa file cũ lỗi, deadlock: Mở rộng.)* | 2–3 | Lõi (phần mô phỏng lỗi: Mở rộng) |
+| N13 | Cache: làm ấm, sửa/hủy/xóa rồi đọc lại; request đọc cũ ghi cache muộn; lỗi vô hiệu cache; đo cache lạnh/ấm. | 5 | Mở rộng |
+| N14 | Rate limit: **Lõi** — sai 10 lần rồi lần kế tiếp `429` + `Retry-After`; đăng nhập đúng xóa bộ đếm; lỗi định dạng không tính lần sai; một test giới hạn chung 60/phút. **Mở rộng** — cặp email/IP khác nhau, hết cửa sổ, nhiều route/user/IP, login đồng thời cùng cặp. | 2 | Lõi cơ bản; chi tiết Mở rộng |
 
-- Dùng Laravel Cache, khóa cơ sở `v1:events:{id}:details` và TTL mặc định 60 giây. Cache phần dùng chung như tiêu đề, mô tả, ảnh và dữ liệu lịch tĩnh. Đo số truy vấn hoặc thời gian ở cache lạnh/ấm. Nếu cache lịch không giảm đáng kể chi phí đọc, chỉ cache phần mô tả chung và đọc lịch với số lượt theo truy vấn nhóm.
-- Mỗi lần đọc chi tiết, đọc event, `version` và trạng thái hủy từ MariaDB trước khi dùng cache. Nếu event đã bị xóa trước thời điểm đọc, trả `404`. Lấy phiên bản, lịch, số lượt đang đăng ký, lượt cá nhân của người gọi và thông tin người tạo từ cùng một ảnh chụp dữ liệu trên cùng kết nối. Có thể dùng transaction đọc ngắn ở `REPEATABLE READ` để các truy vấn đọc thấy cùng một trạng thái dữ liệu.
-- Chỉ ghép dữ liệu tĩnh từ cache nếu phiên bản cache khớp phiên bản vừa đọc trong MariaDB. Khi nạp cache, ghi dữ liệu tĩnh với đúng phiên bản của ảnh chụp đó. Có thể đưa phiên bản vào khóa. Request đọc cũ ghi cache muộn vẫn gắn phiên bản cũ, vì vậy request bắt đầu sau lần sửa dùng lịch phiên bản mới.
-- Tính trạng thái và cờ bằng cùng mốc thời gian ở mục 3. Cache dùng chung chỉ chứa dữ liệu tĩnh. Đăng ký và hủy lượt có thể làm thay đổi số chỗ hoặc cờ dù `version` giữ nguyên.
-- Vô hiệu cache sau commit khi có thay đổi nội dung, ảnh hoặc lịch, hủy lần đầu hoặc xóa event. Ghi log nếu vô hiệu cache thất bại và vẫn trả kết quả thành công đã commit. Kiểm tra tồn tại và phiên bản tại mỗi lần đọc tiếp tục bảo vệ dữ liệu trả về. Gom quản lý cache trong EventService và chỉ tách lớp khi có lý do tái sử dụng. Truy vấn danh sách dùng phân trang từ CSDL. Mọi phép ghi và quyết định sức chứa dùng MariaDB trong transaction.
+Kịch bản đồng thời và kiểm thử UNIQUE/rollback đặc thù phải chạy trên MariaDB thật của dự án. Báo rõ nếu một ca chỉ mới chạy trên môi trường thay thế.
 
-## 8. Giai đoạn triển khai và bàn giao
+## 12. Giai đoạn triển khai
 
-| Giai đoạn | Công việc và điều kiện nghiệm thu |
-|---|---|
-| 1. Nền tảng | Đọc workspace, xác nhận phiên bản Laravel/PHP/MariaDB, kiểm tra InnoDB, múi giờ và mức cô lập transaction, môi trường test, migration và seed. Chốt hợp đồng dùng chung và giữ schema CSDL nhất quán. |
-| 2. Tài khoản và hồ sơ | Sanctum, phiên, token 30 ngày, authorization, rate limit và vòng đời avatar. Chốt hợp đồng của nhóm route trước khi code và kiểm thử. |
-| 3. Event và lịch | Khám phá, danh sách tôi tạo, lọc, chi tiết, tạo/sửa, upload, phiên bản, đổi ngày và xóa buổi theo số lượt. Dùng fixture registrations đã lưu nếu API đăng ký chưa có. Ghi những ca xuyên luồng phải hoàn thiện ở Giai đoạn 4. |
-| 4. Đăng ký và quản lý hủy/xóa | Đăng ký, hủy đăng ký, danh sách đăng ký, danh sách người đăng ký, hủy và xóa event. Kiểm thử xuyên luồng, thao tác lặp và tranh chấp thực tế trên MariaDB. |
-| 5. Cache và bàn giao | Áp dụng và đo cache, kiểm thử hồi quy toàn bộ backend, đối chiếu README với hợp đồng đã chốt. |
+| GĐ | Công việc | Sản phẩm bàn giao và điều kiện nghiệm thu |
+|---|---|---|
+| 1. Nền tảng | Đọc workspace; xác nhận phiên bản Laravel/PHP/MariaDB; kiểm tra InnoDB, múi giờ kết nối, mức cô lập; môi trường test (`eventhub_test`); migration các bảng; `BusinessClock`; Enum; envelope phản hồi và bộ xử lý lỗi chung (`bootstrap/app.php`); seed khung. | Báo cáo phiên bản thực tế; `migrate:fresh` chạy được; test mẫu xanh; phần "Hợp đồng chung" (envelope, lỗi, phân trang) trong README. |
+| 2. Tài khoản, hồ sơ | Sanctum, token 30 ngày, đăng ký/đăng nhập/đăng xuất/`/me`, Policy, rate limit, avatar. | Trước khi code: bản nháp ví dụ request/response của nhóm route này trong README. Sau: N1, N11 (phần tài khoản), N12 (phần avatar), N14 (Lõi) xanh. |
+| 3. Event và lịch | Khám phá, `/me/events`, lọc, chi tiết, tạo/sửa, upload ảnh bìa, `version`, đổi ngày, xóa buổi. Dùng fixture `registrations` nếu API đăng ký chưa có. | Ghi rõ những ca xuyên luồng để hoàn thiện ở GĐ4. N2 (phần tạo), N5, N6, N7, N9, N11, N12 xanh với fixture. |
+| 4. Đăng ký, hủy, xóa | Đăng ký, hủy đăng ký, `/me/registrations`, danh sách người đăng ký, hủy event, xóa event. | N3, N4, N8, C1–C3 của N10 xanh; hoàn tất các ca xuyên luồng của N2, N5, N6, N7. |
+| 5. Bàn giao | Hồi quy toàn bộ; đối chiếu README với hợp đồng; seed demo; (Mở rộng: cache, N13). | README đủ mục 13; `migrate:fresh --seed` rồi demo chạy trọn UC01–UC17 trên local; checklist demo trong `PHAM-VI.md` đã tích. |
 
-Bàn giao mã nguồn trong `backend/`, `.env.example`, migration, seed, Laravel Feature Tests và README tiếng Việt. README ghi phiên bản thực tế, lệnh chạy/migrate/seed/test, cấu hình Sanctum, cache, Storage công khai, host ảnh dùng trên Android và giới hạn body của môi trường. Mô tả hợp đồng từng endpoint cùng payload, trường nullable, mã lỗi và ví dụ JSON/multipart. Đối chiếu kết quả với UC01–UC17.
+Mỗi giai đoạn kết thúc bằng báo cáo theo mẫu ở `AGENTS.md` mục 9 rồi chờ tôi xác nhận OK.
 
-### Kịch bản nghiệm thu bắt buộc
+## 13. README bàn giao
 
-1. Email trùng khác hoa thường và hai yêu cầu tạo cùng email. Login sai, khôi phục phiên bằng `/me` và logout thu hồi đúng token. Kiểm tra `data.expires_at` đúng 30 ngày kể từ khi cấp và đúng định dạng mục 3. `/me` trả `200` ngay trước mốc và `401/UNAUTHENTICATED` tại hoặc sau mốc. Hồ sơ, giữ/thay/xóa avatar, từ chối tự gán role hoặc sửa email.
-2. A tạo hai buổi khác ngày và sức chứa. Từ chối ngày trùng trong cùng event, cho phép hai event cùng ngày. B tìm theo tên, xem ảnh và đăng ký hai buổi độc lập. Hai POST tạo event hợp lệ giống nhau trả hai `201` với hai ID event khác nhau.
-3. Đăng ký chỗ cuối rồi gửi lại ngay. Dùng dữ liệu thử riêng cho lượt gửi lại sau khi buổi đã bắt đầu và lượt gửi lại trong event đã hủy trước giờ. Với lượt còn hiệu lực, trả `200`, giữ ID và `registered_at`. Hủy đăng ký một buổi vẫn giữ buổi kia. Gửi lại yêu cầu hủy sau ranh giới giờ trả `200` và giữ các mốc. Khi event chưa hủy, buổi chưa bắt đầu và còn chỗ, đăng ký lại sau khi hủy trả `200`, giữ ID, cập nhật `registered_at` và đặt `cancelled_at=null`. Nếu event đã hủy, lần đăng ký lại trả `409/EVENT_CANCELLED`. Hủy khi chưa có lượt trả `404/NOT_FOUND`.
-4. Chủ xem danh sách theo buổi. Người khác sửa, hủy, xóa hoặc xem email người đăng ký của event này nhận `403/FORBIDDEN`. Chủ tự đăng ký nhận `403/FORBIDDEN`. Hai người cùng lọc `da_huy` và mở chi tiết. Nếu buổi còn chỗ và chưa bắt đầu, `status` của buổi vẫn là `mo_dang_ky`, `can_register` của cả hai là `false` và `can_cancel_registration` chỉ bật cho người còn lượt.
-5. Đổi ngày, giờ, địa điểm và sức chứa hợp lệ của buổi vẫn còn người đang đăng ký. Xác nhận buổi giữ ID và các lượt, người dùng thấy lịch mới khi tải lại. Ngày trùng trả `422` tại `schedules.i.date` của mục trùng sau mục đầu. ID sai sự kiện hoặc ID lặp trả `422` tại `schedules.i.id`. Danh sách rỗng hoặc `null` trả `422` tại `schedules`. Xóa buổi còn lượt trả `409/SCHEDULE_HAS_ACTIVE_REGISTRATIONS`. Giảm sức chứa hợp lệ xuống dưới số lượt trả `409/CAPACITY_BELOW_ACTIVE_REGISTRATIONS`. Sức chứa bằng số lượt làm buổi đóng đăng ký. Tăng sức chứa hoặc hủy lượt có thể mở lại khi đủ điều kiện. Lỗi ở một buổi giữ toàn bộ dữ liệu cũ.
-6. Hai form dùng cùng phiên bản. Lần đầu thêm một buổi. Form cũ trả `409/EVENT_VERSION_CONFLICT` và buổi mới vẫn còn. Kiểm tra cùng mã khi form cũ chứa ID buổi đã bị xóa hoặc event vừa bị hủy. Với phiên bản hiện hành, sửa event đã hủy trả `409/EVENT_CANCELLED`. Tải lại một event còn được sửa và lưu với phiên bản hiện hành thành công. Kiểm tra chỉnh sửa riêng lịch hoặc hủy lần đầu tăng phiên bản đúng một lần. Lưu dữ liệu y hệt, hủy lặp, đăng ký và hủy lượt giữ phiên bản.
-7. Kiểm tra trước, đúng và sau giờ bắt đầu/kết thúc. Tại đúng giờ bắt đầu, đăng ký mới và hủy lượt lần đầu trên event chưa hủy trả `409/SCHEDULE_ALREADY_STARTED`. Sửa với phiên bản đúng và hủy event lần đầu tại đúng giờ bắt đầu buổi đầu trả `409/EVENT_ALREADY_STARTED`. Kiểm tra buổi đầu đầy nhưng buổi sau còn chỗ, buổi cuối đang diễn ra và mọi buổi đã kết thúc. Tạo hoặc dời sang giờ muộn hơn hôm nay. Giờ bắt đầu bằng hoặc trước `now` và giờ kết thúc sai trả `422` tại trường giờ tương ứng. Kiểm tra thống nhất UTC và giờ Việt Nam qua ngày mới và qua tháng/năm.
-8. Xóa event chưa hủy và còn lượt trả `409/EVENT_NOT_CANCELLED`. Hủy lần đầu trước giờ, hủy lặp sau giờ cũ trả `200`, giữ `cancelled_at` và `version`. Sau khi hủy, chặn đăng ký mới và sửa với phiên bản mới, giữ lượt hiện hành và cho người dùng hủy lượt sau giờ tổ chức cũ. Xóa khi còn lượt trả `409/EVENT_HAS_ACTIVE_REGISTRATIONS`. Sau khi mọi người hủy lượt, chủ xóa thành công với `200` và `data:null`. Xác nhận các buổi và lượt đã hủy bị xóa, ảnh và cache được xử lý. Gửi lại DELETE, đọc chi tiết hoặc đăng ký vào buổi đã xóa đều trả `404/NOT_FOUND`.
-9. Xóa buổi chỉ còn các bản ghi đăng ký đã được người dùng hủy. Thử bỏ buổi rồi thêm buổi khác cùng ngày. Thử đổi chỗ hai ngày, giữ ID và không còn ngày tạm. Giả lập lỗi giữa hai lượt cập nhật và xác nhận rollback.
-10. Dùng kết nối độc lập trên MariaDB 10.4.32 và dữ liệu thử đã commit. Kiểm tra trạng thái cuối sau từng tranh chấp và dùng điểm đồng bộ để kiểm tra cả hai thứ tự theo yêu cầu.
+README tiếng Việt, gồm: phiên bản thực tế (Laravel/PHP/MariaDB); lệnh cài đặt, chạy, migrate, seed, test; tài khoản demo; cấu hình Sanctum, rate limit, (cache nếu có), Storage công khai; **bảng chuyển local → deploy** (mục 7.1); host ảnh dùng trên Android; giới hạn body của môi trường; lệnh dọn token; mô tả hợp đồng từng endpoint (payload, trường nullable, mã lỗi, ví dụ JSON và multipart); các quyết định nghiệp vụ có chủ ý (mục 3.9); bảng đối chiếu kết quả với UC01–UC17.
 
-    - Hai tài khoản tranh chỗ cuối. Một request trả `201`, request còn lại trả `409/SCHEDULE_FULL`. Hai POST đồng thời của cùng tài khoản cho cùng một buổi chưa có lượt trả một `201` và một `200` với cùng ID và `registered_at`, CSDL có đúng một dòng.
-    - Hai lần sửa đồng thời cùng `version` và đều có thay đổi hợp lệ cho một `200` và một `409/EVENT_VERSION_CONFLICT`.
-    - Nếu đăng ký thắng, xóa buổi hoặc giảm sức chứa xuống dưới số lượt bị chặn. Nếu giảm sức chứa thắng và buổi đã đầy, lượt đến sau nhận `409/SCHEDULE_FULL`. Nếu xóa buổi hoặc hủy event thắng, đăng ký mới lần lượt nhận `404/NOT_FOUND` hoặc `409/EVENT_CANCELLED`. Nếu đăng ký thắng trước hủy event, hủy vẫn được phép khi còn trước giờ buổi đầu và lượt vừa tạo được giữ.
-    - Nếu DELETE event đã hủy chạy trước khi người cuối hủy lượt, DELETE nhận `409/EVENT_HAS_ACTIVE_REGISTRATIONS`. Nếu hủy lượt commit trước, DELETE có thể thành công.
-    - Yêu cầu bắt đầu chờ khóa trước giờ nhưng lấy đủ khóa tại hoặc sau giờ phải dùng mốc mới và trả mã lỗi đúng với thao tác.
-11. Kiểm tra JSON đúng tên trường, kiểu và giá trị `null` theo mục 6, gồm `id` của dòng đăng ký và hồ sơ thống nhất giữa đăng ký tài khoản, đăng nhập và `/me`. Kiểm tra enum và cờ thao tác. Kiểm tra `data`, `meta` và `links` cùng cấp, kích thước 20, link giữ bộ lọc, `page` sai trả `422`, trang vượt phạm vi và danh sách rỗng trả mảng rỗng đúng metadata. Kiểm tra phạm vi Khám phá, thứ tự ổn định, ngày không tồn tại, địa điểm và khoảng ngày phải khớp cùng buổi, và tìm `%`, `_` theo nghĩa đen.
-12. Chạy PATCH JSON, POST multipart trực tiếp và POST multipart `_method=PATCH` qua HTTP thực tế. Kiểm tra cùng quyền và validation cho chỉnh sửa, từ chối hủy qua multipart hoặc PATCH JSON hủy có trường thừa. Thử `schedules` hỏng, `null`, object thay danh sách và phần tử sai dạng. Thử ảnh sai loại, ảnh vừa vượt 5 MB nhận `422` đúng trường, body vượt giới hạn nhận trả `413` và ảnh mới gửi kèm cờ xóa nhận `422`. Mô phỏng ghi file trả `false` hoặc ném lỗi, rollback cuối cùng sau khi ghi file, lần thử tiếp theo thành công sau deadlock và xóa file cũ lỗi sau commit. Kiểm tra tham chiếu và file hiện hành sau mỗi kết quả. Tải URL ảnh bìa và avatar từ Android qua GET không gửi Bearer. API chi tiết và hồ sơ vẫn trả `401` khi thiếu token.
-13. Làm ấm cache rồi sửa, hủy, xóa event hoặc xóa buổi và đọc lại. Mô phỏng request đọc cũ ghi cache sau lần sửa và lỗi vô hiệu cache sau commit. Request mới vẫn dùng lịch đúng phiên bản và trả `404` với event đã xóa. Đọc bằng hai tài khoản và thay đổi lượt khi `version` giữ nguyên, kiểm tra số chỗ, lượt cá nhân và cờ. Mô phỏng thay đổi xen giữa các truy vấn của một lần đọc để xác nhận lịch, số lượt và lượt cá nhân thuộc cùng ảnh chụp dữ liệu. Nếu cả vô hiệu cache và xóa ảnh đều cần chạy, lỗi ở một bước vẫn cho phép bước còn lại chạy. Đo cache lạnh/ấm.
-14. Kiểm tra login sai lần 10/11, cặp email/IP khác nhau, hết cửa sổ, reset do login thành công, lỗi dữ liệu không tính lượt sai và các request đồng thời cùng cặp. Kiểm tra giới hạn chung qua nhiều route, user/IP khác nhau và `Retry-After`.
+## 14. Quyết định phát sinh
 
-Kịch bản đồng thời và kiểm thử UNIQUE/rollback đặc thù phải chạy trên MariaDB thực tế của dự án. Kiểm tra ảnh và cache sau commit thực tế. Dùng dữ liệu thử và cách dọn dữ liệu phù hợp để transaction bao ngoài của bộ test không trì hoãn commit của thao tác đang kiểm tra. Báo rõ nếu một ca chỉ mới chạy trên môi trường thay thế.
+*(Agent ghi vào đây: vấn đề → lựa chọn → lý do, mỗi quyết định một dòng, trong quá trình triển khai.)*
 
-### Mẫu báo cáo cuối mỗi giai đoạn
+| Giai đoạn | Vấn đề | Lựa chọn | Lý do |
+|---|---|---|---|
+| | | | |
 
-1. **Mục tiêu** — Mốc kỹ thuật của giai đoạn.
-2. **Đã thực hiện** — File, nghiệp vụ, thay đổi prompt và lý do nếu có.
-3. **Kết quả kiểm tra** — Phân biệt `[Đã viết code]`, `[Đã kiểm tra cú pháp]` và `[Đã chạy migration/test thực tế]`. Liệt kê lệnh và kết quả. Nếu thiếu môi trường, ghi phần chưa xác minh và lệnh cần chạy.
-4. **Vấn đề và rủi ro còn tồn tại** — Phần phụ thuộc, trường hợp biên hoặc thao tác cần kiểm tra thủ công.
-5. **Đề xuất commit** — Commit message theo Conventional Commits khi giai đoạn ổn định.
-6. **Trạng thái** — CHỜ XÁC NHẬN OK ĐỂ SANG GIAI ĐOẠN TIẾP THEO.
+## 15. Tài liệu đối chiếu
 
-### Tài liệu đối chiếu
-
-- [Laravel 12.x Database](https://laravel.com/docs/12.x/database) và [Laravel 12.x Sanctum](https://laravel.com/docs/12.x/sanctum).
-- [MariaDB FOR UPDATE](https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/selecting-data/for-update) và [MariaDB REPEATABLE READ](https://mariadb.com/docs/server/reference/sql-statements/transactions/transactions-repeatable-read).
-- [Laravel 12.x API Resources](https://laravel.com/docs/12.x/eloquent-resources#pagination), [Laravel 12.x Routing](https://laravel.com/docs/12.x/routing#form-method-spoofing) và [Laravel 12.x File Storage](https://laravel.com/docs/12.x/filesystem).
-- [PHP Manual về giới hạn kích thước POST](https://www.php.net/manual/en/ini.core.php#ini.post-max-size) và [mã kiểm tra hạn token của Sanctum 4.4.0](https://github.com/laravel/sanctum/blob/v4.4.0/src/Guard.php#L696-L732).
+- Laravel 12.x: [Database](https://laravel.com/docs/12.x/database), [Sanctum](https://laravel.com/docs/12.x/sanctum), [API Resources](https://laravel.com/docs/12.x/eloquent-resources#pagination), [Routing — form method spoofing](https://laravel.com/docs/12.x/routing#form-method-spoofing), [File Storage](https://laravel.com/docs/12.x/filesystem), [Rate limiting](https://laravel.com/docs/12.x/rate-limiting).
+- MariaDB: [FOR UPDATE](https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/selecting-data/for-update), [REPEATABLE READ](https://mariadb.com/docs/server/reference/sql-statements/transactions/transactions-repeatable-read).
+- PHP: [giới hạn kích thước POST](https://www.php.net/manual/en/ini.core.php#ini.post-max-size).
