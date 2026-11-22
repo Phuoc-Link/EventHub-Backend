@@ -1,8 +1,9 @@
 <?php
 
-namespace App\Enums\Enums;
+namespace App\Enums;
 
 enum UserRole: string
 {
-    //
+    case User = 'user';
+    case Admin = 'admin';
 }

@@ -319,6 +319,8 @@ Cùng một mã nguồn phải chạy được ở cả hai nơi **chỉ bằng 
 
 Lỗi trả `code` ổn định và `message` tiếng Việt. Lỗi từng trường thêm `errors` ánh xạ tên trường → danh sách thông báo, ví dụ `errors["schedules.0.capacity"]`.
 
+Với lỗi phát sinh từ Laravel trước hoặc ngoài nghiệp vụ, `400` dùng `BAD_REQUEST`, `405` dùng `METHOD_NOT_ALLOWED` và giữ header `Allow`. Lỗi HTTP 4xx khác chưa có mã riêng dùng `HTTP_ERROR`.
+
 | HTTP | `code` và điều kiện |
 |---|---|
 | `401` | `UNAUTHENTICATED`: thiếu token hoặc token không còn hiệu lực |
@@ -391,7 +393,9 @@ README tiếng Việt, gồm: phiên bản thực tế (Laravel/PHP/MySQL); lệ
 
 | Giai đoạn | Vấn đề | Lựa chọn | Lý do |
 |---|---|---|---|
-| | | | |
+| 1 | Các migration khung đã được commit | Bổ sung migration riêng cho từng bảng, đổi cột `users.name` sang `full_name` và giữ dữ liệu hiện có. Dừng nếu các bảng khung sự kiện, buổi hoặc đăng ký đã chứa dòng thiếu dữ liệu nghiệp vụ. | Giữ lịch sử migration và tránh sinh dữ liệu không có căn cứ. |
+| 1 | Phạm vi seed khung | Tạo ba tài khoản mẫu trong môi trường `local` hoặc `testing`. Dữ liệu sự kiện và ảnh mẫu làm ở giai đoạn 5. | Có thể kiểm tra seed trên MySQL ngay từ giai đoạn 1. |
+| 1 | Tách CSDL ứng dụng và CSDL kiểm thử | Dùng mẫu `.env.testing.example` và ghim PHPUnit vào CSDL `eventhub_test` qua kết nối `mysql`. | Bộ test chạy lại migration trên một CSDL riêng. |
 
 ## 15. Tài liệu đối chiếu
 
