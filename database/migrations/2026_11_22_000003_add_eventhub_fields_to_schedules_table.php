@@ -36,7 +36,6 @@ return new class extends Migration
 
         Schema::table('schedules', function (Blueprint $table) {
             $table->dropForeign(['event_id']);
-            $table->dropUnique(['event_id', 'date']);
             $table->dropColumn(['event_id', 'date', 'start_time', 'end_time', 'location', 'capacity']);
         });
     }
