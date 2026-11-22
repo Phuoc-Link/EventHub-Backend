@@ -41,7 +41,7 @@ Mục tiêu thực tế: **demo ổn định trên máy local**, đồng thời 
 
 ## 6. Kiểm thử
 
-- Test chạy trên **MySQL thật**, database riêng `eventhub_test` (cấu hình trong `.env.testing`, `DB_CONNECTION=mysql`). Không dùng SQLite vì khác về khóa dòng, `DATE`/`TIME` và `UNIQUE`. Lưu ý: XAMPP mặc định kèm MariaDB, nên cần cài MySQL riêng (MySQL Installer, Laragon hoặc Docker) và đảm bảo không xung đột cổng 3306.
+- Test chạy trên **MySQL thật**, database riêng `eventhub_test` (cấu hình trong `.env.testing`, `DB_CONNECTION=mysql`; **sửa `phpunit.xml`** vì mặc định Laravel trỏ SQLite `:memory:`). Không dùng SQLite vì khác về khóa dòng, `DATE`/`TIME` và `UNIQUE`. Lưu ý: XAMPP mặc định kèm MariaDB, nên cần cài MySQL riêng (MySQL Installer, Laragon hoặc Docker) và đảm bảo không xung đột cổng 3306.
 - Feature test dùng `RefreshDatabase`. Thời gian dùng `Carbon::setTestNow()` để kiểm tra ranh giới (trước / đúng / sau giờ bắt đầu và kết thúc).
 - **Test đồng thời** không được bọc trong transaction của bộ test (transaction bao ngoài làm commit không diễn ra thật). Gắn `#[Group('concurrency')]` hoặc đặt trong thư mục riêng, tự dựng và tự dọn dữ liệu bằng commit thật.
   - Cách chạy đề xuất (chạy được trên Windows, không cần `pcntl`): script PHP khởi tạo nhiều tiến trình con bằng `proc_open`, mỗi tiến trình một kết nối DB riêng gọi trực tiếp Service. Đồng bộ điểm bắt đầu bằng cách chờ một mốc thời gian chung hoặc `GET_LOCK()`.

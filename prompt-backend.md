@@ -90,7 +90,7 @@ Chỉ tra đăng ký của chính người gọi. Buổi đã hủy đăng ký b
 **Khi nào được cập nhật:**
 
 - **Buổi sửa được** khi `ScheduleStatus` là `mo_dang_ky` hoặc `dong_dang_ky` (đóng do đầy). Buổi `dang_dien_ra` hoặc `da_ket_thuc` bị **khóa**: không đổi, không xóa.
-- **Sự kiện sửa được** khi chưa hủy và có **ít nhất một buổi sửa được**. Tức là sự kiện đang `mo_dang_ky`, hoặc `dong_dang_ky` mà các buổi chưa kết thúc đều đóng do đầy. Cập nhật được bất kỳ lúc nào trong điều kiện này, kể cả khi buổi đầu tiên đã bắt đầu.
+- **Sự kiện sửa được** khi chưa hủy và có **ít nhất một buổi sửa được**. Cập nhật được bất kỳ lúc nào trong điều kiện này, kể cả khi buổi đầu tiên đã bắt đầu. (Hệ quả: sự kiện `mo_dang_ky` luôn sửa được; sự kiện `dong_dang_ky` chỉ sửa được khi còn buổi đóng do đầy chưa bắt đầu; `da_ket_thuc` và `da_huy` thì không.)
 - Sự kiện đã hủy, đã kết thúc, hoặc chỉ còn buổi đang diễn ra thì **không sửa được**.
 - Cùng điều kiện "chưa hủy và còn ít nhất một buổi sửa được" cũng quyết định **hủy sự kiện** (bảng 3.4). Dùng **một hàm kiểm tra duy nhất** cho cả hai thao tác và cho hai cờ `can_edit`, `can_cancel_event`.
 
@@ -203,7 +203,7 @@ DELETE lặp sau khi đã xóa: `404 NOT_FOUND`.
 
 ### 5.2 Transaction và khóa
 
-- **Thứ tự khóa** cho mọi thao tác ghi có thể xung đột: khóa hàng `events` trước bằng `lockForUpdate()`, rồi khóa các buổi liên quan **theo ID tăng dần**. Cập nhật/hủy/xóa sự kiện khóa mọi buổi của sự kiện. Đăng ký/hủy đăng ký khóa buổi đích.
+- **Thứ tự khóa** cho mọi thao tác ghi có thể xung đột: khóa hàng `events` trước bằng `lockForUpdate()`, rồi khóa các buổi liên quan **theo ID tăng dần**. Cập nhật/hủy/xóa sự kiện khóa mọi buổi của sự kiện. Đăng ký/hủy đăng ký cũng **khóa hàng sự kiện trước**, rồi mới khóa buổi đích (để kiểm tra trạng thái hủy của sự kiện dưới khóa và giữ cùng một thứ tự khóa ở mọi đường ghi).
 - Route chỉ có ID buổi: được tra `event_id` ngoài transaction để định vị, rồi **kiểm tra lại** sự tồn tại và quan hệ sau khi có khóa; mất thì `404`.
 - Service đọc lại dữ liệu từ các dòng đã khóa để kiểm tra quyền, tồn tại, `version` và điều kiện. Không tin dữ liệu nạp từ route/FormRequest ngoài việc định vị. Truy vấn đếm đăng ký thực hiện **sau** khi có đủ khóa (InnoDB `REPEATABLE READ`: truy vấn đọc thường đầu tiên trong transaction phải diễn ra sau khi đã lấy khóa).
 - Dùng `DB::transaction($callback, 3)` để retry khi deadlock. **Lấy `now` và kiểm tra điều kiện bên trong callback**, nên mỗi lần thử tự dùng mốc mới. Không cần cơ chế retry tự viết.
@@ -373,7 +373,7 @@ Kịch bản đồng thời và kiểm thử UNIQUE/rollback đặc thù phải 
 
 | GĐ | Công việc | Sản phẩm bàn giao và điều kiện nghiệm thu |
 |---|---|---|
-| 1. Nền tảng | Đọc workspace; xác nhận phiên bản Laravel/PHP/MySQL; kiểm tra InnoDB, strict mode, múi giờ kết nối, mức cô lập; môi trường test (`eventhub_test`); migration các bảng; `BusinessClock`; Enum; envelope phản hồi và bộ xử lý lỗi chung (`bootstrap/app.php`); seed khung. | Báo cáo phiên bản thực tế; `migrate:fresh` chạy được; test mẫu xanh; phần "Hợp đồng chung" (envelope, lỗi, phân trang) trong README. |
+| 1. Nền tảng | Đọc workspace. Nếu `backend/` chưa có dự án Laravel thì tạo bằng `composer create-project laravel/laravel:^12.0` rồi `php artisan install:api` (cài Sanctum) và báo phiên bản thực tế đã cài; nếu đã có thì dùng lại. Cài `lang/vi` (`php artisan lang:publish`, thêm bản dịch tiếng Việt). Xác nhận phiên bản Laravel/PHP/MySQL; kiểm tra InnoDB, strict mode, múi giờ kết nối, mức cô lập; môi trường test (`eventhub_test`); migration các bảng; `BusinessClock`; Enum; envelope phản hồi và bộ xử lý lỗi chung (`bootstrap/app.php`); seed khung. | Báo cáo phiên bản thực tế; `migrate:fresh` chạy được; test mẫu xanh; phần "Hợp đồng chung" (envelope, lỗi, phân trang) trong README. |
 | 2. Tài khoản, hồ sơ | Sanctum, token 30 ngày, đăng ký/đăng nhập/đăng xuất/`/me`, Policy, rate limit, avatar. | Trước khi code: bản nháp ví dụ request/response của nhóm route này trong README. Sau: N1, N11 (phần tài khoản), N12 (phần avatar), N14 (Lõi) xanh. |
 | 3. Sự kiện và buổi | Khám phá, `/me/events`, lọc, chi tiết, tạo/cập nhật (điều kiện sửa được theo trạng thái), upload ảnh bìa, `version`, đổi ngày, xóa buổi. Dùng fixture `registrations` nếu API đăng ký chưa có. | Ghi rõ những ca xuyên luồng để hoàn thiện ở GĐ4. N2 (phần tạo), N5, N6, N7, N9, N11, N12 xanh với fixture. |
 | 4. Đăng ký, hủy, xóa | Đăng ký buổi, hủy đăng ký, `/me/registrations`, danh sách người đăng ký, hủy sự kiện, xóa sự kiện. | N3, N4, N8, C1–C3 của N10 xanh; hoàn tất các ca xuyên luồng của N2, N5, N6, N7. |
