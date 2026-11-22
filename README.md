@@ -33,6 +33,8 @@ php artisan db:seed
 php artisan serve
 ```
 
+Nếu CSDL đã được tạo trước khi gộp migration, chạy `php artisan migrate` để cập nhật tại chỗ. Bốn migration gộp giữ tên các file bổ sung trường, nên Laravel bỏ qua những file đã được ghi nhận là đã chạy. Các bản ghi lịch sử của migration tạo bảng khung vẫn có thể nằm trong bảng `migrations`. Muốn hoàn tác cả các migration tạo bảng khung, dùng mã ở commit trước khi gộp.
+
 Seed khung tạo `owner@eventhub.test`, `user1@eventhub.test` và `user2@eventhub.test` (mật khẩu mẫu `password123`) trong môi trường local hoặc testing. Seed giữ các tài khoản đã tồn tại. Dùng `GET /up` để kiểm tra ứng dụng đang chạy.
 
 ## Kiểm thử nền tảng
