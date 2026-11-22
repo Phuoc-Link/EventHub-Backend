@@ -48,8 +48,7 @@
 3. Mô phỏng lỗi hạ tầng: Storage trả `false`/ném lỗi, xóa file cũ lỗi, deadlock rồi thử lại thành công.
 4. Chi tiết của N14: nhiều cặp email/IP, hết cửa sổ, giới hạn chung qua nhiều route, đăng nhập đồng thời.
 5. Đo hiệu năng cache lạnh/ấm.
-6. Cho **hủy sự kiện** theo cùng điều kiện với cập nhật (hiện chỉ cho trước giờ bắt đầu buổi đầu — xem mục 3.9 của `prompt-backend.md`, đang chờ xác nhận).
-7. Logic role `admin`, xác minh email, đổi mật khẩu, quên mật khẩu.
+6. Logic role `admin`, xác minh email, đổi mật khẩu, quên mật khẩu.
 
 ## 4. Bỏ hẳn
 
@@ -66,8 +65,8 @@
 | Hạng mục | Nội dung |
 |---|---|
 | Tách hủy sự kiện và hủy đăng ký | Hủy sự kiện: `status = da_huy`. Hủy đăng ký: `status = da_huy_dang_ky`. Gửi nhầm giá trị của loại kia trả `422`. `da_huy` chỉ dùng cho sự kiện. |
-| Điều kiện cập nhật sự kiện | Không còn dựa vào giờ bắt đầu buổi đầu. Dựa vào **trạng thái**: sửa được khi chưa hủy và còn ít nhất một buổi `mo_dang_ky` hoặc `dong_dang_ky` (đầy). Buổi `dang_dien_ra`/`da_ket_thuc` bị khóa (gửi lại nguyên trạng, không đổi, không xóa). |
-| Mã lỗi mới | `EVENT_NOT_EDITABLE` (sự kiện không còn buổi sửa được), `SCHEDULE_NOT_EDITABLE` (đổi/bỏ buổi bị khóa). `EVENT_ALREADY_STARTED` chỉ còn dùng cho **hủy sự kiện**. |
+| Điều kiện cập nhật **và hủy** sự kiện | Không còn dựa vào giờ bắt đầu buổi đầu. Dựa vào **trạng thái**: cập nhật và hủy đều được khi chưa hủy và còn ít nhất một buổi `mo_dang_ky` hoặc `dong_dang_ky` (đầy). Dùng một hàm kiểm tra chung, hai cờ `can_edit` và `can_cancel_event` cùng điều kiện. Buổi `dang_dien_ra`/`da_ket_thuc` bị khóa khi cập nhật (gửi lại nguyên trạng, không đổi, không xóa). |
+| Mã lỗi | Thêm `EVENT_LOCKED` (sự kiện không còn buổi sửa được; dùng chung cho cập nhật và hủy) và `SCHEDULE_NOT_EDITABLE` (đổi/bỏ buổi bị khóa). **Bỏ** `EVENT_ALREADY_STARTED`. |
 | Môi trường CSDL | MariaDB 10.4.32 → **MySQL 8.0+**. Đặt `DB_CONNECTION=mysql`, collation `utf8mb4_unicode_ci`, strict mode; so khớp lỗi trùng khóa email bằng mã `1062` + tên chỉ mục chứa `email`. |
 | Giới hạn số buổi | Tối đa 30 buổi mỗi sự kiện. |
 | Dọn token | `sanctum:prune-expired` lên lịch hằng ngày. |
@@ -90,7 +89,8 @@
 ## 6. Hạn chế đã biết (nên nói thẳng khi bảo vệ)
 
 - Buổi đang diễn ra hoặc đã kết thúc không sửa, không xóa được; sự kiện không còn buổi sửa được thì không cập nhật được nữa (kể cả mô tả).
-- **Hủy sự kiện** chỉ cho trước giờ bắt đầu buổi đầu, trong khi **cập nhật** cho đến khi hết buổi sửa được. Hai điều kiện khác nhau (đang chờ xác nhận).
+- Sự kiện hủy sau khi đã diễn ra một phần vẫn hiện **Đã hủy** ở cấp sự kiện (buổi đã kết thúc giữ `da_ket_thuc`); người đã tham dự vẫn hủy đăng ký được sau đó.
+- Sự kiện chỉ còn buổi đang diễn ra hoặc đã kết thúc thì không hủy được nữa.
 - Chủ không xóa được sự kiện đã hủy khi vẫn còn người chưa hủy đăng ký.
 - Tìm kiếm không phân biệt dấu.
 - Không có cache, không có hàng đợi; hiệu năng chưa được tối ưu cho tải lớn.

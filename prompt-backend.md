@@ -92,6 +92,7 @@ Chỉ tra đăng ký của chính người gọi. Buổi đã hủy đăng ký b
 - **Buổi sửa được** khi `ScheduleStatus` là `mo_dang_ky` hoặc `dong_dang_ky` (đóng do đầy). Buổi `dang_dien_ra` hoặc `da_ket_thuc` bị **khóa**: không đổi, không xóa.
 - **Sự kiện sửa được** khi chưa hủy và có **ít nhất một buổi sửa được**. Tức là sự kiện đang `mo_dang_ky`, hoặc `dong_dang_ky` mà các buổi chưa kết thúc đều đóng do đầy. Cập nhật được bất kỳ lúc nào trong điều kiện này, kể cả khi buổi đầu tiên đã bắt đầu.
 - Sự kiện đã hủy, đã kết thúc, hoặc chỉ còn buổi đang diễn ra thì **không sửa được**.
+- Cùng điều kiện "chưa hủy và còn ít nhất một buổi sửa được" cũng quyết định **hủy sự kiện** (bảng 3.4). Dùng **một hàm kiểm tra duy nhất** cho cả hai thao tác và cho hai cờ `can_edit`, `can_cancel_event`.
 
 Điều kiện đầu vào: `422` nếu `schedules` hỏng cấu trúc, `null`, rỗng hoặc object thay danh sách (lỗi tại `schedules`); `version` nguyên dương; có ít nhất một trong `title`, `description`, `schedules`, `image`, `remove_image`; trường văn bản/lịch bỏ qua thì giữ nguyên.
 
@@ -100,7 +101,7 @@ Chỉ tra đăng ký của chính người gọi. Buổi đã hủy đăng ký b
 | 1 | Không phải chủ | `403 FORBIDDEN` |
 | 2 | `version` trong request ≠ `events.version` | `409 EVENT_VERSION_CONFLICT` (kể cả khi form chứa buổi đã bị xóa hoặc sự kiện vừa bị hủy) |
 | 3 | Sự kiện đã hủy | `409 EVENT_CANCELLED` |
-| 4 | Sự kiện không sửa được (không còn buổi nào sửa được) | `409 EVENT_NOT_EDITABLE` |
+| 4 | Sự kiện bị khóa (không còn buổi nào sửa được) | `409 EVENT_LOCKED` |
 | 5 | ID buổi lặp, không tồn tại hoặc thuộc sự kiện khác | `422 VALIDATION_FAILED` tại `schedules.i.id` |
 | 6 | Buổi bị khóa bị thay đổi nội dung hoặc bị bỏ khỏi danh sách | `409 SCHEDULE_NOT_EDITABLE` |
 | 7 | Lịch cuối không hợp lệ | `422` tại `schedules.i.date` / `.start_time` / `.end_time` (quy tắc bên dưới) |
@@ -123,10 +124,12 @@ Chỉ tra đăng ký của chính người gọi. Buổi đã hủy đăng ký b
 |---|---|---|
 | 1 | Không phải chủ | `403 FORBIDDEN` |
 | 2 | Sự kiện đã hủy sẵn | `200`, giữ `cancelled_at` và `version` (kể cả sau giờ tổ chức cũ) |
-| 3 | `now >= start` của buổi đầu tiên | `409 EVENT_ALREADY_STARTED` |
+| 3 | Sự kiện bị khóa (không còn buổi nào sửa được, xem 3.3) | `409 EVENT_LOCKED` |
 | 4 | Còn lại | `200`, ghi `cancelled_at = now`, tăng `version` |
 
-Sau khi hủy sự kiện: chặn đăng ký mới và cập nhật; **giữ nguyên** các đăng ký còn hiệu lực; người dùng vẫn hủy đăng ký được (bảng 3.2).
+Hủy được bất kỳ lúc nào sự kiện còn **ít nhất một buổi sửa được**, kể cả khi buổi đầu tiên đã diễn ra. Các buổi đã kết thúc vẫn giữ trạng thái `da_ket_thuc` của riêng chúng; chỉ trạng thái cấp sự kiện thành `da_huy`.
+
+Sau khi hủy sự kiện: chặn đăng ký mới và cập nhật; **giữ nguyên** các đăng ký còn hiệu lực; người dùng vẫn hủy đăng ký được (bảng 3.2), kể cả đăng ký của buổi đã diễn ra.
 
 ### 3.5 Xóa sự kiện — `DELETE /events/{event}`
 
@@ -151,7 +154,7 @@ DELETE lặp sau khi đã xóa: `404 NOT_FOUND`.
 
 ### 3.8 Cờ thao tác (suy ra theo tài khoản và `now`)
 
-- Cấp sự kiện (chi tiết và `/me/events`): `can_edit` đúng khi là chủ và sự kiện sửa được (3.3); `can_cancel_event` đúng khi là chủ và qua được 3.4 dòng 1–3 (tức chưa hủy và chưa tới giờ bắt đầu buổi đầu); `can_delete` đúng khi là chủ, sự kiện đã hủy và mọi buổi không còn đăng ký còn hiệu lực.
+- Cấp sự kiện (chi tiết và `/me/events`): `can_edit` đúng khi là chủ và sự kiện sửa được (3.3); `can_cancel_event` đúng khi là chủ và qua được 3.4 dòng 1–3 (tức chưa hủy và sự kiện sửa được, cùng điều kiện với `can_edit`); `can_delete` đúng khi là chủ, sự kiện đã hủy và mọi buổi không còn đăng ký còn hiệu lực.
 - Cấp buổi (trong `schedules`): `can_register` đúng khi người gọi không phải chủ, không có đăng ký còn hiệu lực ở buổi đó và qua được 3.1 dòng 3–5; `can_cancel_registration` đúng khi có đăng ký còn hiệu lực và qua được 3.2 dòng 3.
 - Cờ chỉ để Flutter bật/tắt nút. API ghi **luôn kiểm tra lại theo bảng** kể cả khi cờ là `false` (ví dụ yêu cầu gửi lại vẫn có thể trả `200`). Buổi nào bị khóa khi cập nhật thì Flutter suy ra từ `status` của buổi (`dang_dien_ra`, `da_ket_thuc`).
 
@@ -160,7 +163,8 @@ DELETE lặp sau khi đã xóa: `404 NOT_FOUND`.
 | Quyết định | Lý do |
 |---|---|
 | Cập nhật sự kiện và buổi dựa trên **trạng thái** (mở đăng ký hoặc đóng do đầy), không dựa vào giờ bắt đầu buổi đầu | Chủ sửa được sự kiện nhiều ngày khi buổi đầu đã diễn ra mà các buổi sau còn sửa được. Buổi đã bắt đầu thì khóa. |
-| **Hủy sự kiện** vẫn chỉ cho phép trước giờ bắt đầu buổi đầu (khác điều kiện cập nhật) | Giữ nguyên bản đầu; hủy khi sự kiện đã diễn ra một phần ít hợp lý. **Chờ xác nhận** có nên đổi cho khớp điều kiện cập nhật. |
+| **Hủy sự kiện** dùng **cùng điều kiện với cập nhật** (còn ít nhất một buổi sửa được), không dựa vào giờ bắt đầu buổi đầu | Một khái niệm cho cả sửa và hủy. Sự kiện nhiều ngày bị hoãn sau khi ngày đầu đã diễn ra vẫn hủy được; chuỗi hủy → xóa không bị đứt. |
+| Sự kiện hủy sau khi đã diễn ra một phần vẫn hiện **Đã hủy** ở cấp sự kiện; buổi đã kết thúc giữ `da_ket_thuc` | Trạng thái cấp sự kiện không xóa lịch sử của từng buổi. Người đã tham dự vẫn hủy đăng ký được sau khi sự kiện bị hủy (bảng 3.2 dòng 4). |
 | Sự kiện có buổi đang diễn ra cùng buổi tương lai đã đầy vẫn **sửa được** | Do còn một buổi sửa được; buổi đang diễn ra bị khóa. |
 | Sự kiện đã hủy mà còn người chưa hủy đăng ký thì chủ **chưa xóa được** | Tránh mất dữ liệu người đăng ký; không có chức năng buộc hủy hàng loạt. |
 | Email người tạo hiển thị cho mọi tài khoản đã đăng nhập | Để người tham gia liên hệ. Ghi rõ trong README. |
@@ -320,7 +324,7 @@ Lỗi trả `code` ổn định và `message` tiếng Việt. Lỗi từng trư�
 | `401` | `UNAUTHENTICATED`: thiếu token hoặc token không còn hiệu lực |
 | `403` | `FORBIDDEN`: không phải chủ ở thao tác dành cho chủ, hoặc chủ tự đăng ký buổi của sự kiện mình |
 | `404` | `NOT_FOUND`: tài nguyên theo route không tồn tại hoặc đã xóa; DELETE lặp sau khi xóa; hủy đăng ký ở buổi chưa từng đăng ký. (ID buổi sai trong payload cập nhật là lỗi validation `422`) |
-| `409` | `EVENT_VERSION_CONFLICT`, `EVENT_CANCELLED`, `EVENT_NOT_EDITABLE`, `SCHEDULE_NOT_EDITABLE`, `EVENT_ALREADY_STARTED`, `SCHEDULE_ALREADY_STARTED`, `SCHEDULE_FULL`, `SCHEDULE_HAS_ACTIVE_REGISTRATIONS`, `CAPACITY_BELOW_ACTIVE_REGISTRATIONS`, `EVENT_NOT_CANCELLED`, `EVENT_HAS_ACTIVE_REGISTRATIONS` — điều kiện chính xác ở **mục 3**. Lưu ý: `EVENT_ALREADY_STARTED` chỉ dùng cho **hủy sự kiện**. |
+| `409` | `EVENT_VERSION_CONFLICT`, `EVENT_CANCELLED`, `EVENT_LOCKED`, `SCHEDULE_NOT_EDITABLE`, `SCHEDULE_ALREADY_STARTED`, `SCHEDULE_FULL`, `SCHEDULE_HAS_ACTIVE_REGISTRATIONS`, `CAPACITY_BELOW_ACTIVE_REGISTRATIONS`, `EVENT_NOT_CANCELLED`, `EVENT_HAS_ACTIVE_REGISTRATIONS` — điều kiện chính xác ở **mục 3**. Lưu ý: `EVENT_LOCKED` dùng chung cho **cập nhật** và **hủy sự kiện**. |
 | `413` | `PAYLOAD_TOO_LARGE`: body vượt giới hạn nhận và lớp xử lý còn trả JSON được |
 | `422` | `VALIDATION_FAILED`: dữ liệu không hợp lệ (email trùng, payload hủy sai dạng hoặc sai giá trị `status`, ngày không tồn tại hoặc trùng, `page` sai, ảnh vượt giới hạn ứng dụng). `INVALID_CREDENTIALS`: đăng nhập sai, thông báo chung |
 | `429` | `TOO_MANY_REQUESTS` kèm `Retry-After` |
@@ -354,8 +358,8 @@ Giữ đánh số N1–N14 để đối chiếu với báo cáo. Cột "Mức" l
 | N4 | Người khác cập nhật/hủy/xóa sự kiện hoặc xem email người đăng ký nhận `403`; chủ tự đăng ký nhận `403`. Hai người cùng lọc `da_huy` và mở chi tiết: buổi còn chỗ vẫn `mo_dang_ky`, `can_register` cả hai là `false`, `can_cancel_registration` chỉ bật cho người còn đăng ký. | 4 | Lõi |
 | N5 | Cập nhật buổi còn người đăng ký (đổi ngày, giờ, địa điểm, sức chứa): giữ ID và đăng ký, lịch mới hiện khi tải lại. Ngày trùng → `422` tại `schedules.i.date`; ID sai/lặp → `422` tại `schedules.i.id`; danh sách rỗng/`null` → `422` tại `schedules`. Xóa buổi còn đăng ký → `409 SCHEDULE_HAS_ACTIVE_REGISTRATIONS`; giảm sức chứa dưới số đăng ký → `409 CAPACITY_BELOW_ACTIVE_REGISTRATIONS`; sức chứa bằng số đăng ký → buổi đóng đăng ký; tăng sức chứa hoặc có người hủy đăng ký → mở lại. Lỗi ở một buổi giữ nguyên toàn bộ dữ liệu cũ. (Dùng fixture `registrations` ở GĐ3; xác nhận lại ở GĐ4.) | 3–4 | Lõi |
 | N6 | Hai form cùng `version`: lần đầu thêm buổi, form cũ nhận `409 EVENT_VERSION_CONFLICT` (kể cả khi form chứa buổi đã xóa hoặc sự kiện vừa hủy). Phiên bản hiện hành cập nhật sự kiện đã hủy → `409 EVENT_CANCELLED`. Cập nhật thành công và hủy sự kiện lần đầu tăng `version` đúng một lần; hủy sự kiện lặp, đăng ký, hủy đăng ký giữ `version`. | 3–4 | Lõi |
-| N7 | Dùng `Carbon::setTestNow`, kiểm tra điều kiện cập nhật theo **trạng thái**: (a) sự kiện nhiều ngày, buổi đầu đã bắt đầu/kết thúc nhưng buổi sau `mo_dang_ky` → cập nhật mô tả và buổi sau thành công; (b) gửi lại buổi bị khóa nguyên trạng → hợp lệ, đổi hoặc bỏ buổi bị khóa → `409 SCHEDULE_NOT_EDITABLE`; (c) sự kiện `dong_dang_ky` do mọi buổi đầy → cập nhật được; (d) sự kiện chỉ còn buổi đang diễn ra hoặc đã kết thúc → `409 EVENT_NOT_EDITABLE`; (e) buổi duy nhất chuyển sang `dang_dien_ra` đúng giờ bắt đầu → cập nhật bị chặn. Đúng giờ bắt đầu: đăng ký mới và hủy đăng ký (sự kiện chưa hủy) → `409 SCHEDULE_ALREADY_STARTED`; **hủy sự kiện** lần đầu → `409 EVENT_ALREADY_STARTED`. Buổi đầu đầy nhưng buổi sau còn chỗ; buổi cuối đang diễn ra; mọi buổi đã kết thúc. Giờ bắt đầu ≤ `now` (với buổi mới hoặc buổi sửa được) hoặc giờ kết thúc sai → `422` tại trường giờ tương ứng. Một test qua ranh giới ngày/tháng/năm (ví dụ 31-12 23:59 giờ Việt Nam so với UTC). Test đối chiếu danh sách và chi tiết tại ranh giới giờ. | 3–4 | Lõi |
-| N8 | Bảng 3.4 và 3.5: xóa sự kiện chưa hủy → `409 EVENT_NOT_CANCELLED`; hủy sự kiện lần đầu, hủy lặp giữ `cancelled_at` và `version`; sau hủy chặn đăng ký mới và cập nhật, giữ đăng ký còn hiệu lực, cho người dùng hủy đăng ký sau giờ cũ; xóa khi còn đăng ký còn hiệu lực → `409 EVENT_HAS_ACTIVE_REGISTRATIONS`; sau khi mọi người hủy đăng ký, xóa thành công `200`/`data:null`, buổi và đăng ký đã hủy bị xóa, ảnh được dọn; DELETE lặp, đọc chi tiết hoặc đăng ký vào buổi đã xóa → `404`; gửi `da_huy_dang_ky` tới `/events/{event}` → `422`. | 4 | Lõi |
+| N7 | Dùng `Carbon::setTestNow`, kiểm tra điều kiện cập nhật theo **trạng thái**: (a) sự kiện nhiều ngày, buổi đầu đã bắt đầu/kết thúc nhưng buổi sau `mo_dang_ky` → cập nhật mô tả và buổi sau thành công; (b) gửi lại buổi bị khóa nguyên trạng → hợp lệ, đổi hoặc bỏ buổi bị khóa → `409 SCHEDULE_NOT_EDITABLE`; (c) sự kiện `dong_dang_ky` do mọi buổi đầy → cập nhật được; (d) sự kiện chỉ còn buổi đang diễn ra hoặc đã kết thúc → `409 EVENT_LOCKED`; (e) buổi duy nhất chuyển sang `dang_dien_ra` đúng giờ bắt đầu → cập nhật **và hủy sự kiện** đều bị chặn (`409 EVENT_LOCKED`); (f) sự kiện nhiều ngày, buổi đầu đã diễn ra, buổi sau còn `mo_dang_ky` → **hủy sự kiện thành công**, buổi đầu giữ `da_ket_thuc`, `can_edit` và `can_cancel_event` đổi theo cùng điều kiện. Đúng giờ bắt đầu: đăng ký mới và hủy đăng ký (sự kiện chưa hủy) → `409 SCHEDULE_ALREADY_STARTED`. Buổi đầu đầy nhưng buổi sau còn chỗ; buổi cuối đang diễn ra; mọi buổi đã kết thúc. Giờ bắt đầu ≤ `now` (với buổi mới hoặc buổi sửa được) hoặc giờ kết thúc sai → `422` tại trường giờ tương ứng. Một test qua ranh giới ngày/tháng/năm (ví dụ 31-12 23:59 giờ Việt Nam so với UTC). Test đối chiếu danh sách và chi tiết tại ranh giới giờ. | 3–4 | Lõi |
+| N8 | Bảng 3.4 và 3.5: xóa sự kiện chưa hủy → `409 EVENT_NOT_CANCELLED`; hủy sự kiện lần đầu, hủy lặp giữ `cancelled_at` và `version` (kể cả khi sự kiện đã bị khóa sau đó); hủy khi sự kiện bị khóa mà chưa hủy → `409 EVENT_LOCKED`; sau hủy chặn đăng ký mới và cập nhật, giữ đăng ký còn hiệu lực, cho người dùng hủy đăng ký sau giờ cũ; xóa khi còn đăng ký còn hiệu lực → `409 EVENT_HAS_ACTIVE_REGISTRATIONS`; sau khi mọi người hủy đăng ký, xóa thành công `200`/`data:null`, buổi và đăng ký đã hủy bị xóa, ảnh được dọn; DELETE lặp, đọc chi tiết hoặc đăng ký vào buổi đã xóa → `404`; gửi `da_huy_dang_ky` tới `/events/{event}` → `422`. | 4 | Lõi |
 | N9 | Xóa buổi chỉ còn đăng ký đã hủy; bỏ buổi rồi thêm buổi khác cùng ngày; hoán đổi hai ngày (giữ ID, không còn ngày tạm); giả lập lỗi giữa hai lần cập nhật và xác nhận rollback. | 3 | Lõi |
 | N10 | Đồng thời trên MySQL thật (xem `AGENTS.md` mục 6). **Lõi:** (C1) hai tài khoản tranh chỗ cuối → một `201`, một `409 SCHEDULE_FULL`; (C2) hai POST của cùng tài khoản cùng buổi → một `201`, một `200` cùng ID và `registered_at`, đúng một dòng; (C3) hai lần cập nhật cùng `version` đều hợp lệ → một `200`, một `409 EVENT_VERSION_CONFLICT`. **Mở rộng:** (C4) đăng ký vs xóa buổi/giảm sức chứa/hủy sự kiện, cả hai thứ tự; (C5) xóa sự kiện vs người cuối hủy đăng ký; (C6) yêu cầu chờ khóa qua giờ bắt đầu dùng `now` mới. | 4 | C1–C3 Lõi; C4–C6 Mở rộng |
 | N11 | Tên trường, kiểu, `null` đúng mục 6, gồm `id` của người đăng ký và hồ sơ thống nhất giữa register/login/`/me`. Enum (`da_huy` chỉ ở sự kiện, `da_huy_dang_ky` ở đăng ký) và cờ. `data`/`meta`/`links` cùng cấp; kích thước 20; link giữ bộ lọc; `page` sai → `422`; trang vượt phạm vi và danh sách rỗng đúng metadata. Phạm vi Khám phá, thứ tự ổn định, ngày không tồn tại, tìm `%` và `_` theo nghĩa đen. | 2–4 | Lõi |
