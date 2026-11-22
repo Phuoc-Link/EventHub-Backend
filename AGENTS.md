@@ -16,7 +16,7 @@ Mục tiêu thực tế: **demo ổn định trên máy local**, đồng thời 
 
 ## 3. Cách làm việc
 
-- Đọc cấu trúc workspace hiện có và tái sử dụng mã phù hợp. Kiểm tra phiên bản thực tế của Laravel, PHP, MariaDB trước khi đổi bất cứ thứ gì. Nếu lệch với mục tiêu (Laravel 12.72.0, PHP 8.2.12, MariaDB 10.4.32), báo rõ và nêu ảnh hưởng, **không tự đổi phiên bản dự án**.
+- Đọc cấu trúc workspace hiện có và tái sử dụng mã phù hợp. Kiểm tra phiên bản thực tế của Laravel, PHP, MySQL trước khi đổi bất cứ thứ gì. Nếu lệch với mục tiêu (Laravel 12.72.0, PHP 8.2.12, MySQL 8.0 trở lên), báo rõ và nêu ảnh hưởng, **không tự đổi phiên bản dự án**. Nếu máy đang chạy MariaDB (ví dụ XAMPP) thì báo ngay, không âm thầm dùng thay MySQL.
 - Triển khai theo thứ tự giai đoạn ở mục 12 của `prompt-backend.md`. **Cuối mỗi giai đoạn, báo cáo rồi dừng chờ tôi xác nhận OK.**
 - Kiểm tra quyền trước thao tác nghiệp vụ. Khi test lỗi thì tìm nguyên nhân, sửa rồi chạy lại. Không nới lỏng validation hay khóa dữ liệu để test qua.
 - Hỏi lại khi thiếu quyết định làm thay đổi nghiệp vụ hoặc chặn triển khai. Với chi tiết nhỏ còn mở, chọn cách đơn giản nhất, rồi ghi vào bảng **"Quyết định phát sinh"** ở cuối `prompt-backend.md` (một dòng: vấn đề → lựa chọn → lý do).
@@ -41,11 +41,11 @@ Mục tiêu thực tế: **demo ổn định trên máy local**, đồng thời 
 
 ## 6. Kiểm thử
 
-- Test chạy trên **MariaDB thật**, database riêng `eventhub_test` (cấu hình trong `.env.testing`). Không dùng SQLite vì khác về khóa dòng, `DATE`/`TIME` và `UNIQUE`.
+- Test chạy trên **MySQL thật**, database riêng `eventhub_test` (cấu hình trong `.env.testing`, `DB_CONNECTION=mysql`). Không dùng SQLite vì khác về khóa dòng, `DATE`/`TIME` và `UNIQUE`. Lưu ý: XAMPP mặc định kèm MariaDB, nên cần cài MySQL riêng (MySQL Installer, Laragon hoặc Docker) và đảm bảo không xung đột cổng 3306.
 - Feature test dùng `RefreshDatabase`. Thời gian dùng `Carbon::setTestNow()` để kiểm tra ranh giới (trước / đúng / sau giờ bắt đầu và kết thúc).
 - **Test đồng thời** không được bọc trong transaction của bộ test (transaction bao ngoài làm commit không diễn ra thật). Gắn `#[Group('concurrency')]` hoặc đặt trong thư mục riêng, tự dựng và tự dọn dữ liệu bằng commit thật.
-  - Cách chạy đề xuất (chạy được trên XAMPP/Windows, không cần `pcntl`): script PHP khởi tạo nhiều tiến trình con bằng `proc_open`, mỗi tiến trình một kết nối DB riêng gọi trực tiếp Service. Đồng bộ điểm bắt đầu bằng cách chờ một mốc thời gian chung hoặc `GET_LOCK()`.
-  - Phương án thay thế: `curl_multi` gửi request song song tới Apache của XAMPP. Không dùng `php artisan serve` (đơn luồng, không tạo được tranh chấp thật).
+  - Cách chạy đề xuất (chạy được trên Windows, không cần `pcntl`): script PHP khởi tạo nhiều tiến trình con bằng `proc_open`, mỗi tiến trình một kết nối DB riêng gọi trực tiếp Service. Đồng bộ điểm bắt đầu bằng cách chờ một mốc thời gian chung hoặc `GET_LOCK()`.
+  - Phương án thay thế: `curl_multi` gửi request song song tới Apache (XAMPP/Laragon). Không dùng `php artisan serve` (đơn luồng, không tạo được tranh chấp thật).
 - Kiểm tra trạng thái cuối trong CSDL sau mỗi tranh chấp, không chỉ kiểm tra mã trả về.
 - Trong báo cáo, **phân biệt rõ** thứ đã chạy thật với thứ chỉ mới viết (xem mẫu ở mục 9).
 
