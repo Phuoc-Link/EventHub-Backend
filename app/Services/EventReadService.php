@@ -4,14 +4,19 @@ namespace App\Services;
 
 use App\Enums\EventStatus;
 use App\Http\Resources\V1\EventResource;
+use App\Http\Resources\V1\ParticipantResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Event;
+use App\Models\Registration;
+use App\Models\Schedule;
 use App\Models\User;
 use App\Support\BusinessClock;
 use App\Support\EventState;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Gate;
 
 final class EventReadService
 {
@@ -76,9 +81,43 @@ final class EventReadService
             ->through(fn (Event $event): array => EventResource::make($event, $now, $viewer)->resolve());
     }
 
-    public function detail(User $viewer, int|string $eventId): array
+    public function registered(User $viewer, int $page): LengthAwarePaginator
     {
         $now = $this->clock->now();
+
+        // Gom theo sự kiện trước khi phân trang. Một người đăng ký nhiều buổi vẫn thấy một thẻ.
+        $latestRegistrations = Registration::query()->active()
+            ->join('schedules', 'schedules.id', '=', 'registrations.schedule_id')
+            ->where('registrations.user_id', $viewer->getKey())
+            ->select('schedules.event_id')
+            ->selectRaw('MAX(registrations.registered_at) AS last_registered_at')
+            ->groupBy('schedules.event_id');
+
+        $events = Event::query()
+            ->joinSub($latestRegistrations, 'my_registrations', 'my_registrations.event_id', '=', 'events.id')
+            ->select('events.*')
+            ->orderByDesc('my_registrations.last_registered_at')
+            ->orderByDesc('events.id');
+
+        return $this->withViewerSchedules($events, $viewer)->paginate(ApiResponse::PER_PAGE, page: $page)
+            ->through(fn (Event $event): array => EventResource::make($event, $now, $viewer, registeredOnly: true)->resolve());
+    }
+
+    public function participants(User $viewer, int|string $scheduleId, int $page): LengthAwarePaginator
+    {
+        $schedule = Schedule::query()->with('event:id,creator_id')->findOrFail($scheduleId);
+        Gate::forUser($viewer)->authorize('viewParticipants', $schedule);
+
+        // Chủ sự kiện vẫn xem được danh sách sau khi buổi kết thúc hoặc sự kiện đã hủy.
+        return $schedule->registrations()->active()->with('user:id,full_name,email')
+            ->orderByDesc('registered_at')->orderByDesc('id')
+            ->paginate(ApiResponse::PER_PAGE, page: $page)
+            ->through(fn (Registration $registration): array => ParticipantResource::make($registration)->resolve());
+    }
+
+    public function detail(User $viewer, int|string $eventId, ?CarbonImmutable $now = null): array
+    {
+        $now ??= $this->clock->now();
         $events = Event::query()->with('creator:id,full_name,email,avatar_url,role,address');
         $event = $this->withViewerSchedules($events, $viewer)->findOrFail($eventId);
 

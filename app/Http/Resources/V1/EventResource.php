@@ -4,6 +4,7 @@ namespace App\Http\Resources\V1;
 
 use App\Enums\EventStatus;
 use App\Models\Event;
+use App\Models\Registration;
 use App\Models\Schedule;
 use App\Models\User;
 use App\Support\BusinessClock;
@@ -22,12 +23,13 @@ class EventResource extends JsonResource
         private readonly CarbonImmutable $now,
         private readonly ?User $viewer = null,
         private readonly bool $includeDetails = false,
+        private readonly bool $registeredOnly = false,
     ) {
         parent::__construct($resource);
     }
 
     /**
-     * Trả cấu trúc riêng cho thẻ Khám phá, danh sách sự kiện của chủ và trang chi tiết.
+     * Trả cấu trúc riêng cho thẻ Khám phá, danh sách cá nhân và trang chi tiết.
      *
      * @return array<string, mixed>
      */
@@ -56,20 +58,34 @@ class EventResource extends JsonResource
             $schedule->id => $state->scheduleStatus($schedule, $this->now, (int) $schedule->registered_count),
         ]);
         $status = $state->eventStatus($this->resource, $statuses);
+        $schedules = $this->schedules;
+        if ($this->registeredOnly) {
+            // Trạng thái sự kiện đã tính từ toàn bộ lịch. Chỉ lọc lịch khi dựng phản hồi cá nhân.
+            $schedules = $schedules->filter(fn (Schedule $schedule) => $schedule->registrations
+                ->contains(fn (Registration $registration) => $registration->cancelled_at === null))->values();
+        }
+
         // Tính quyền thao tác theo tài khoản đang xem và trạng thái hiện tại.
         $isOwner = $this->creator_id === $this->viewer->getKey();
         $cancelled = $status === EventStatus::Cancelled;
-        $canEdit = $isOwner && $state->canEdit($this->resource, $statuses);
         $viewerMayJoin = ! $isOwner && ! $cancelled;
 
         $payload = [
             ...$this->summary($clock, $status),
-            'schedules' => $this->schedules->map(fn (Schedule $schedule) => ScheduleResource::make(
+            'schedules' => $schedules->map(fn (Schedule $schedule) => ScheduleResource::make(
                 $schedule,
                 $statuses[$schedule->id],
                 $viewerMayJoin,
                 $cancelled,
             )->resolve($request))->all(),
+        ];
+
+        if ($this->registeredOnly) {
+            return $payload;
+        }
+
+        $canEdit = $isOwner && $state->canEdit($this->resource, $statuses);
+        $payload += [
             'can_edit' => $canEdit,
             'can_cancel_event' => $canEdit,
             'can_delete' => $isOwner && $cancelled && ! $this->schedules->contains(fn (Schedule $schedule) => $schedule->registered_count > 0),

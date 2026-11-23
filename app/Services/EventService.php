@@ -4,15 +4,18 @@ namespace App\Services;
 
 use App\Http\Responses\ApiResponse;
 use App\Models\Event;
+use App\Models\Registration;
 use App\Models\Schedule;
 use App\Models\User;
 use App\Support\BusinessClock;
 use App\Support\EventState;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -66,7 +69,7 @@ class EventService
                 // Khóa sự kiện trước, rồi khóa các buổi theo ID để tránh hai yêu cầu giữ khóa rồi chờ nhau.
                 $event = Event::query()->lockForUpdate()->findOrFail($eventId);
                 Gate::forUser($actor)->authorize('update', $event);
-                $existing = $event->schedules()->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+                $existing = $this->lockSchedules($event);
 
                 // Lấy mốc giờ sau khi có đủ khóa để tính đúng trạng thái nếu yêu cầu phải chờ.
                 $now = $this->clock->now();
@@ -82,11 +85,7 @@ class EventService
 
                 // Kiểm tra còn buổi sửa được dựa trên mốc giờ chung và số đăng ký còn hiệu lực.
                 $registeredCounts = $this->schedules->registeredCounts($existing);
-                $statuses = $existing->map(fn (Schedule $schedule) => $this->state->scheduleStatus(
-                    $schedule,
-                    $now,
-                    (int) $registeredCounts->get($schedule->getKey(), 0),
-                ));
+                $statuses = $this->scheduleStatuses($existing, $registeredCounts, $now);
                 if (! $this->state->canEdit($event, $statuses)) {
                     throw new HttpResponseException(ApiResponse::error('EVENT_LOCKED', 'Sự kiện không còn buổi nào để cập nhật.', 409));
                 }
@@ -107,14 +106,88 @@ class EventService
                 $this->save($event);
 
                 // Dọn ảnh bìa cũ sau khi CSDL đã xác nhận lưu thành công.
-                if (is_string($oldImage) && $oldImage !== $event->image_url
-                    && preg_match('~\Aevents/[a-z0-9_-]+\.(?:jpe?g|png|webp)\z~i', $oldImage)) {
-                    DB::afterCommit(fn () => $this->deleteCover($this->coverDisk(), $oldImage, checkReferences: true));
+                if ($oldImage !== $event->image_url) {
+                    $this->deleteCoverAfterCommit($oldImage);
                 }
 
                 return $event;
             }, 3);
         });
+    }
+
+    public function cancel(User $actor, int|string $eventId): CarbonImmutable
+    {
+        return DB::transaction(function () use ($actor, $eventId): CarbonImmutable {
+            $event = Event::query()->lockForUpdate()->findOrFail($eventId);
+            Gate::forUser($actor)->authorize('update', $event);
+            $schedules = $this->lockSchedules($event);
+            $now = $this->clock->now();
+
+            // Hủy lại giữ thời điểm hủy và phiên bản, kể cả sau giờ tổ chức cũ.
+            if ($event->cancelled_at !== null) {
+                return $now;
+            }
+
+            $statuses = $this->scheduleStatuses($schedules, $this->schedules->registeredCounts($schedules), $now);
+            if (! $this->state->canEdit($event, $statuses)) {
+                throw new HttpResponseException(ApiResponse::error('EVENT_LOCKED', 'Sự kiện không còn buổi nào để hủy.', 409));
+            }
+
+            // Chỉ đổi trạng thái sự kiện. Mỗi người tự hủy đăng ký của mình.
+            $event->cancelled_at = $now->utc();
+            $event->version++;
+            $this->save($event);
+
+            return $now;
+        }, 3);
+    }
+
+    public function delete(User $actor, int|string $eventId): void
+    {
+        DB::transaction(function () use ($actor, $eventId): void {
+            $event = Event::query()->lockForUpdate()->findOrFail($eventId);
+            Gate::forUser($actor)->authorize('delete', $event);
+            $schedules = $this->lockSchedules($event);
+
+            if ($event->cancelled_at === null) {
+                throw new HttpResponseException(ApiResponse::error('EVENT_NOT_CANCELLED', 'Hãy hủy sự kiện trước khi xóa.', 409));
+            }
+
+            if ($this->schedules->registeredCounts($schedules)->isNotEmpty()) {
+                throw new HttpResponseException(ApiResponse::error('EVENT_HAS_ACTIVE_REGISTRATIONS', 'Không thể xóa sự kiện còn đăng ký có hiệu lực.', 409));
+            }
+
+            // Khóa ngoại yêu cầu xóa đăng ký đã hủy trước, rồi đến các buổi và sự kiện.
+            Registration::query()->whereIn('schedule_id', $schedules->keys())->whereNotNull('cancelled_at')->delete();
+            $event->schedules()->delete();
+            if (! $event->delete()) {
+                throw new RuntimeException('Không thể xóa sự kiện.');
+            }
+
+            $this->deleteCoverAfterCommit($event->image_url);
+        }, 3);
+    }
+
+    private function lockSchedules(Event $event): Collection
+    {
+        return $event->schedules()->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+    }
+
+    private function scheduleStatuses(Collection $schedules, Collection $registeredCounts, CarbonImmutable $now): Collection
+    {
+        return $schedules->map(fn (Schedule $schedule) => $this->state->scheduleStatus(
+            $schedule,
+            $now,
+            (int) $registeredCounts->get($schedule->getKey(), 0),
+        ));
+    }
+
+    private function deleteCoverAfterCommit(?string $path): void
+    {
+        // Chỉ lên lịch xóa ảnh do ứng dụng quản lý và chờ CSDL xác nhận giao dịch.
+        if ($path !== null && preg_match('~\Aevents/[a-z0-9_-]+\.(?:jpe?g|png|webp)\z~i', $path)) {
+            DB::afterCommit(fn () => $this->deleteCover($path, checkReferences: true));
+        }
     }
 
     private function save(Event $event): void
@@ -143,7 +216,7 @@ class EventService
             return $operation($imagePath);
         } catch (Throwable $exception) {
             // Nếu thao tác thất bại, dọn file vừa tạo rồi trả lại lỗi ban đầu.
-            $this->deleteCover($disk, $imagePath);
+            $this->deleteCover($imagePath, $disk);
 
             throw $exception;
         }
@@ -154,7 +227,7 @@ class EventService
         return Storage::disk(config('filesystems.image_disk', 'public'));
     }
 
-    private function deleteCover(Filesystem $disk, string $path, bool $checkReferences = false): void
+    private function deleteCover(string $path, ?Filesystem $disk = null, bool $checkReferences = false): void
     {
         try {
             // Giữ file khi còn bất kỳ sự kiện nào dùng chung đường dẫn này.
@@ -162,7 +235,7 @@ class EventService
                 return;
             }
 
-            if (! $disk->delete($path)) {
+            if (! ($disk ?? $this->coverDisk())->delete($path)) {
                 Log::warning('Không thể xóa ảnh bìa sự kiện.', ['path' => $path]);
             }
         } catch (Throwable $exception) {

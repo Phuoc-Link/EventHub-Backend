@@ -32,7 +32,7 @@ class EventPolicy
     }
 
     /**
-     * Xác nhận quyền của người tạo. Service kiểm tra trạng thái sự kiện và phiên bản.
+     * Chủ sự kiện có quyền cập nhật và hủy. Service kiểm tra điều kiện của từng thao tác.
      */
     public function update(User $user, Event $event): bool
     {
@@ -40,11 +40,11 @@ class EventPolicy
     }
 
     /**
-     * Determine whether the user can delete the model.
+     * Chủ có quyền yêu cầu xóa. Service kiểm tra trạng thái sự kiện và các đăng ký.
      */
     public function delete(User $user, Event $event): bool
     {
-        return false;
+        return $this->update($user, $event);
     }
 
     /**

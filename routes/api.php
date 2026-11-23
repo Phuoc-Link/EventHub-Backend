@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\EventController;
 use App\Http\Controllers\Api\V1\ProfileController;
+use App\Http\Controllers\Api\V1\RegistrationController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->middleware('throttle:eventhub')->group(function (): void {
@@ -22,5 +23,12 @@ Route::prefix('v1')->middleware('throttle:eventhub')->group(function (): void {
         Route::post('/events', [EventController::class, 'store']);
         Route::get('/events/{event}', [EventController::class, 'show'])->whereNumber('event');
         Route::match(['patch', 'post'], '/events/{event}', [EventController::class, 'update'])->whereNumber('event');
+        Route::delete('/events/{event}', [EventController::class, 'destroy'])->whereNumber('event');
+
+        // Mỗi tài khoản thao tác với đăng ký của mình. Danh sách người đăng ký chỉ dành cho chủ sự kiện.
+        Route::get('/me/registrations', [RegistrationController::class, 'mine']);
+        Route::post('/schedules/{schedule}/registration', [RegistrationController::class, 'store'])->whereNumber('schedule');
+        Route::patch('/schedules/{schedule}/registration', [RegistrationController::class, 'cancel'])->whereNumber('schedule');
+        Route::get('/schedules/{schedule}/registrations', [RegistrationController::class, 'participants'])->whereNumber('schedule');
     });
 });

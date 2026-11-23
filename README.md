@@ -195,6 +195,8 @@ Các URL sau dùng tiền tố `/api/v1`. Gửi `Accept: application/json` và `
 | `GET /events/{event}` | Mở chi tiết kể cả sự kiện đã hủy hoặc kết thúc | `200`, chi tiết sự kiện |
 | `POST /events` | Tạo sự kiện bằng JSON hoặc POST multipart | `201`, chi tiết sự kiện |
 | `PATCH /events/{event}` hoặc `POST /events/{event}` | Cập nhật bằng PATCH JSON hoặc POST multipart, có thể kèm `_method=PATCH` | `200`, chi tiết sự kiện |
+| `PATCH /events/{event}` | Hủy sự kiện bằng PATCH JSON với `{"status":"da_huy"}` | `200`, chi tiết sự kiện |
+| `DELETE /events/{event}` | Xóa sự kiện đã hủy bằng yêu cầu có body rỗng | `200`, `{"data":null}` |
 
 ### Danh sách và chi tiết
 
@@ -239,4 +241,49 @@ Có thể gửi POST trực tiếp bằng cách bỏ `_method=PATCH`. Bỏ file 
 | `422` | Giá trị hoặc payload không hợp lệ. Lỗi buổi có khóa như `errors["schedules.0.date"]` hoặc `errors["schedules.0.id"]`. |
 | `413` | Cả body vượt giới hạn nhận. |
 
-Giai đoạn 3 dùng dữ liệu đăng ký mẫu trong test để kiểm tra sức chứa, cờ thao tác và xóa buổi. Các API đăng ký, hủy đăng ký, hủy hoặc xóa sự kiện thuộc Giai đoạn 4. Kiểm tra xuyên các API này và các ca đồng thời C1–C3 cũng thuộc Giai đoạn 4.
+## Đăng ký buổi, hủy đăng ký và quản lý sự kiện đã hủy
+
+Trong Thunder Client, dùng `Authorization: Bearer <token>` của từng tài khoản và `Accept: application/json`. Lấy `event` và `schedule` từ `data.id` và `data.schedules[].id` của API chi tiết. Với PATCH, chọn **Body → JSON**.
+
+| Method và đường dẫn | Request | Kết quả |
+|---|---|---|
+| `POST /schedules/{schedule}/registration` | Body rỗng. Dùng tài khoản tham gia | `201` cho đăng ký mới, `200` khi gửi lại hoặc đăng ký lại |
+| `PATCH /schedules/{schedule}/registration` | `{"status":"da_huy_dang_ky"}`. Dùng tài khoản đã đăng ký | `200`, đăng ký sau khi hủy |
+| `GET /me/registrations?page=1` | Dùng tài khoản tham gia | `200`, phân trang theo sự kiện |
+| `GET /schedules/{schedule}/registrations?page=1` | Dùng tài khoản chủ sự kiện | `200`, phân trang theo người đăng ký của buổi |
+| `PATCH /events/{event}` | `{"status":"da_huy"}`. Dùng tài khoản chủ sự kiện | `200`, chi tiết sau khi hủy sự kiện |
+| `DELETE /events/{event}` | Body rỗng. Dùng tài khoản chủ sự kiện | `200`, `{"data":null}` |
+
+Ví dụ phản hồi từ API đăng ký buổi. `my_registration` trong chi tiết dùng cùng cấu trúc với đối tượng bên trong `data`.
+
+```json
+{"data":{"id":31,"schedule_id":12,"status":"da_dang_ky","registered_at":"23-11-2026 14:30:00","cancelled_at":null}}
+```
+
+Hủy đăng ký trả `status=da_huy_dang_ky` và thời điểm hủy ở `cancelled_at`. Gửi lại cùng thao tác hủy giữ nguyên các mốc giờ. Đăng ký lại khi buổi còn mở dùng lại ID, cập nhật `registered_at` và đặt `cancelled_at=null`. Đăng ký đã có còn hiệu lực vẫn được trả về với `200` khi gửi lại POST. Các thao tác đăng ký giữ nguyên `version` của sự kiện.
+
+`GET /me/registrations` trả `id`, `title`, `image_url`, `status`, `created_at`, `cancelled_at` và `schedules` của mỗi sự kiện. Mảng lịch chỉ gồm các buổi người gọi còn đăng ký, kể cả khi buổi đã kết thúc hoặc sự kiện đã hủy. `status` cấp sự kiện tính theo toàn bộ lịch. Danh sách xếp theo thời điểm đăng ký còn hiệu lực gần nhất giảm dần, rồi ID sự kiện giảm dần.
+
+`GET /schedules/{schedule}/registrations` chỉ trả những người còn đăng ký. Mỗi phần tử `data` có dạng sau. `meta.total` là tổng số đăng ký còn hiệu lực của buổi. Danh sách xếp theo `registered_at` giảm dần, rồi ID đăng ký giảm dần.
+
+```json
+{"id":31,"user":{"id":7,"full_name":"Nguyễn An","email":"an@example.com"},"registered_at":"23-11-2026 14:30:00"}
+```
+
+Chủ có thể hủy sự kiện khi còn buổi chưa bắt đầu, kể cả buổi đã đầy. Hủy lần đầu tăng `version` một lần. Gửi lại yêu cầu hủy giữ cả `version` và thời điểm hủy. Các đăng ký còn hiệu lực được giữ để người tham gia tự hủy, kể cả sau giờ tổ chức cũ. Sau khi hết đăng ký còn hiệu lực, chủ có thể xóa sự kiện. Ảnh bìa do ứng dụng quản lý được dọn sau khi CSDL lưu xong và không còn sự kiện nào dùng ảnh đó.
+
+| HTTP | Trường hợp |
+|---|---|
+| `403 FORBIDDEN` | Chủ tự đăng ký buổi, hoặc người khác hủy/xóa sự kiện hay xem danh sách người đăng ký |
+| `404 NOT_FOUND` | Sự kiện hoặc buổi không tồn tại, người gọi chưa từng đăng ký buổi cần hủy, hoặc yêu cầu xóa bị gửi lại |
+| `409 EVENT_CANCELLED` | Đăng ký mới hoặc đăng ký lại ở sự kiện đã hủy |
+| `409 SCHEDULE_ALREADY_STARTED` | Đăng ký mới hoặc hủy đăng ký ở sự kiện chưa hủy khi buổi đã bắt đầu |
+| `409 SCHEDULE_FULL` | Buổi đã đủ số người đăng ký |
+| `409 EVENT_LOCKED` | Hủy sự kiện chưa hủy khi không còn buổi nào chưa bắt đầu |
+| `409 EVENT_NOT_CANCELLED` | Yêu cầu xóa sự kiện chưa hủy |
+| `409 EVENT_HAS_ACTIVE_REGISTRATIONS` | Yêu cầu xóa sự kiện còn người đăng ký |
+| `422 VALIDATION_FAILED` | Sai mã `status`, gửi trường thừa, gửi thao tác hủy bằng multipart hoặc gửi `page` không hợp lệ |
+
+### Kiểm thử đồng thời
+
+Trên MySQL kiểm thử đã cấu hình, chạy `php vendor/phpunit/phpunit/phpunit --filter EventConcurrencyTest`. C1 kiểm tra hai tài khoản tranh chỗ cuối, C2 kiểm tra hai yêu cầu đăng ký cùng tài khoản, C3 kiểm tra hai form cập nhật cùng `version`. Mỗi ca gửi hai yêu cầu bằng hai tiến trình có kết nối MySQL riêng và kiểm tra dữ liệu cuối trong CSDL.
