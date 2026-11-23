@@ -2,28 +2,17 @@
 
 namespace App\Http\Requests\V1\Events;
 
-use Illuminate\Contracts\Validation\ValidationRule;
-use Illuminate\Foundation\Http\FormRequest;
+use App\Models\Event;
 
-class StoreEventRequest extends FormRequest
+class StoreEventRequest extends EventMutationRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
-        return false;
+        return $this->user()?->can('create', Event::class) ?? false;
     }
 
-    /**
-     * Get the validation rules that apply to the request.
-     *
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
-    public function rules(): array
+    protected function updating(): bool
     {
-        return [
-            //
-        ];
+        return false;
     }
 }

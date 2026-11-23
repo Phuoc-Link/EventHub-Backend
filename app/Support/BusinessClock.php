@@ -34,6 +34,11 @@ final class BusinessClock
         return CarbonImmutable::instance($this->parse('Y-m-d H:i:s', "$date $time"));
     }
 
+    public function formatDate(string $date): string
+    {
+        return $this->parse('Y-m-d', $date)->format('d-m-Y');
+    }
+
     public function formatTimestamp(?DateTimeInterface $timestamp): ?string
     {
         if ($timestamp === null) {

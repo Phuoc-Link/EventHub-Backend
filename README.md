@@ -183,3 +183,60 @@ Thiếu token, token hết hạn hoặc đã thu hồi trả `401/UNAUTHENTICATE
 - Token Sanctum dùng `expires_at` của từng token. Flutter lưu token trong bộ lưu trữ bảo mật. Lệnh `php artisan sanctum:prune-expired --hours=24` được lên lịch hằng ngày. Có thể chạy lệnh này trực tiếp khi demo local.
 - `IMAGE_DISK` mặc định `public`. Với ổ đĩa local, chạy `php artisan storage:link`. Cấu hình `APP_URL` theo địa chỉ truy cập từ thiết bị. Khi chạy cổng 8000 trên máy phát triển, trình giả lập Android dùng `http://10.0.2.2:8000`, còn thiết bị thật dùng địa chỉ LAN của máy. Khi triển khai, dùng URL HTTPS của máy chủ.
 - Đặt `upload_max_filesize` và `post_max_size` tối thiểu `8M` để Laravel nhận được ảnh vượt nhẹ giới hạn 5 MB và trả lỗi `422` đúng trường. Đặt `display_errors=Off` để cảnh báo của PHP khi nhận body quá lớn không lẫn vào JSON API. Nếu dùng Nginx, cấu hình `client_max_body_size` phù hợp. PHP CLI và Apache có thể dùng tệp `php.ini` khác nhau.
+
+## Sự kiện và lịch
+
+Các URL sau dùng tiền tố `/api/v1`. Gửi `Accept: application/json` và `Authorization: Bearer <token>`.
+
+| Method và đường dẫn | Chức năng | Kết quả |
+|---|---|---|
+| `GET /events` | Khám phá, tìm và lọc sự kiện | `200`, thẻ sự kiện và phân trang |
+| `GET /me/events` | Sự kiện do tài khoản đang đăng nhập tạo | `200`, danh sách có lịch và phân trang |
+| `GET /events/{event}` | Mở chi tiết kể cả sự kiện đã hủy hoặc kết thúc | `200`, chi tiết sự kiện |
+| `POST /events` | Tạo sự kiện bằng JSON hoặc POST multipart | `201`, chi tiết sự kiện |
+| `PATCH /events/{event}` hoặc `POST /events/{event}` | Cập nhật bằng PATCH JSON hoặc POST multipart, có thể kèm `_method=PATCH` | `200`, chi tiết sự kiện |
+
+### Danh sách và chi tiết
+
+`GET /events` nhận `q`, `status`, `start_date`, `end_date` và `page`. Tìm chuỗi con không phân biệt hoa thường hoặc dấu trong tên, mô tả hoặc địa điểm. Ngày lọc dùng `DD-MM-YYYY` và tính cả hai đầu. Nếu vừa tìm địa điểm vừa lọc ngày, hai điều kiện có thể khớp ở hai buổi khác nhau của cùng sự kiện. Bỏ `status` để xem sự kiện chưa hủy và còn buổi chưa kết thúc. Có thể lọc `mo_dang_ky`, `dong_dang_ky`, `da_ket_thuc` hoặc `da_huy`.
+
+Ví dụ `GET /api/v1/events?q=hoi%20thao&status=mo_dang_ky&page=1`. Mỗi thẻ có `id`, `title`, `image_url`, `status`, `created_at`, `cancelled_at` và `representative_schedule`. Buổi đại diện có thể nằm ngoài khoảng ngày lọc vì được chọn từ toàn bộ lịch. `GET /me/events?page=1` trả lịch của từng sự kiện và cờ `can_edit`, `can_cancel_event`, `can_delete` ở cấp sự kiện.
+
+Chi tiết trả thêm `description`, `creator`, `version`, `updated_at`, `schedules` và các cờ cấp sự kiện. `creator` có `id`, `full_name`, `email` và `avatar_url`. Email hiển thị cho tài khoản đã đăng nhập để liên hệ. Mỗi buổi có `id`, `date`, `start_time`, `end_time`, `location`, `capacity`, `registered_count`, `remaining_slots`, `status`, `my_registration`, `can_register` và `can_cancel_registration`. Khi có đăng ký, `my_registration` gồm `id`, `schedule_id`, `status`, `registered_at` và `cancelled_at`. `image_url`, `avatar_url`, `cancelled_at` và `my_registration` có thể là `null` khi chưa có giá trị tương ứng.
+
+### Tạo và cập nhật
+
+Ví dụ JSON cho `POST /events`. Thay ngày và giờ mẫu bằng thời điểm tương lai.
+
+```json
+{
+  "title": "Hội thảo EventHub",
+  "description": "Giới thiệu đồ án và hỏi đáp.",
+  "schedules": [
+    {"date":"25-12-2026","start_time":"09:00:00","end_time":"11:00:00","location":"Hội trường A","capacity":30}
+  ]
+}
+```
+
+Sự kiện có 1–30 buổi và mỗi ngày tối đa một buổi. Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày. `version` bắt đầu từ 1. Ví dụ PATCH cập nhật mô tả với `{"version":1,"description":"Chương trình đã cập nhật."}`. Mỗi lần cập nhật thành công trả `version` mới.
+
+Nếu gửi `schedules` khi cập nhật, gửi toàn bộ lịch tương lai và lịch đã qua cần giữ. Buổi đang diễn ra hoặc đã kết thúc phải giữ nguyên toàn bộ dữ liệu. Buổi cũ giữ `id`, buổi mới bỏ `id`. Bỏ một buổi khỏi danh sách là yêu cầu xóa buổi. Chủ có thể đổi lịch khi sự kiện chưa hủy và có buổi chưa bắt đầu, kể cả buổi tương lai đã đầy. Buổi còn người đăng ký giữ nguyên ID và các đăng ký khi đổi lịch.
+
+Để tạo hoặc cập nhật cùng ảnh, chọn **Body → Form** trong Thunder Client hoặc gửi multipart tương đương. Dùng tên trường file `image`, JPG/PNG/WebP tối đa 5.120 KiB. Gửi `schedules` bằng một trường văn bản chứa mảng JSON.
+
+```powershell
+curl.exe -X POST "http://localhost:8000/api/v1/events/12" -H "Accept: application/json" -H "Authorization: Bearer <token>" -F "_method=PATCH" -F "version=2" -F "image=@cover.jpg"
+```
+
+Có thể gửi POST trực tiếp bằng cách bỏ `_method=PATCH`. Bỏ file và cờ xóa để giữ ảnh. Xóa ảnh bằng `remove_image:true` trong PATCH JSON hoặc `remove_image=1` trong multipart. Chọn một thao tác khi muốn thay hoặc xóa ảnh. `image_url` là URL công khai hoặc `null`.
+
+| Mã HTTP | Kỳ vọng khi thử |
+|---|---|
+| `401` | Token thiếu hoặc hết hiệu lực. |
+| `403` | Người cập nhật không phải chủ. |
+| `404` | ID sự kiện không tồn tại. |
+| `409` | Form cũ nhận `EVENT_VERSION_CONFLICT`. Sự kiện đã hủy nhận `EVENT_CANCELLED`. Sự kiện hết buổi sửa được nhận `EVENT_LOCKED`. Đổi hoặc bỏ buổi đã bắt đầu nhận `SCHEDULE_NOT_EDITABLE`. Xóa buổi còn đăng ký nhận `SCHEDULE_HAS_ACTIVE_REGISTRATIONS`. Giảm sức chứa dưới số đăng ký nhận `CAPACITY_BELOW_ACTIVE_REGISTRATIONS`. |
+| `422` | Giá trị hoặc payload không hợp lệ. Lỗi buổi có khóa như `errors["schedules.0.date"]` hoặc `errors["schedules.0.id"]`. |
+| `413` | Cả body vượt giới hạn nhận. |
+
+Giai đoạn 3 dùng dữ liệu đăng ký mẫu trong test để kiểm tra sức chứa, cờ thao tác và xóa buổi. Các API đăng ký, hủy đăng ký, hủy hoặc xóa sự kiện thuộc Giai đoạn 4. Kiểm tra xuyên các API này và các ca đồng thời C1–C3 cũng thuộc Giai đoạn 4.

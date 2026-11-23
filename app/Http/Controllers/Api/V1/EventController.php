@@ -3,47 +3,57 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\V1\Events\ListEventsRequest;
+use App\Http\Requests\V1\Events\StoreEventRequest;
+use App\Http\Requests\V1\Events\UpdateEventRequest;
+use App\Http\Responses\ApiResponse;
+use App\Services\EventReadService;
+use App\Services\EventService;
+use App\Support\BusinessClock;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class EventController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function __construct(
+        private readonly EventReadService $reader,
+        private readonly EventService $writer,
+        private readonly BusinessClock $clock,
+    ) {}
+
+    public function index(ListEventsRequest $request): JsonResponse
     {
-        //
+        $events = $this->reader->discover($request->filters($this->clock));
+
+        return ApiResponse::paginated($events, fn (array $event) => $event, $request->only(['q', 'status', 'start_date', 'end_date']));
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
+    public function owned(Request $request): JsonResponse
     {
-        //
+        $data = $request->validate(['page' => ['sometimes', 'required', 'integer', 'min:1']]);
+        $events = $this->reader->owned($request->user(), (int) ($data['page'] ?? 1));
+
+        return ApiResponse::paginated($events, fn (array $event) => $event);
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(string $id)
+    public function show(Request $request, string $event): JsonResponse
     {
-        //
+        return ApiResponse::success($this->reader->detail($request->user(), $event));
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
+    public function store(StoreEventRequest $request): JsonResponse
     {
-        //
+        $user = $request->user();
+        $event = $this->writer->create($user, $request->eventData($this->clock));
+
+        return ApiResponse::success($this->reader->detail($user, $event->getKey()), 201);
     }
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
+    public function update(UpdateEventRequest $request, string $event): JsonResponse
     {
-        //
+        $user = $request->user();
+        $updated = $this->writer->update($user, $event, $request->eventData($this->clock));
+
+        return ApiResponse::success($this->reader->detail($user, $updated->getKey()));
     }
 }
