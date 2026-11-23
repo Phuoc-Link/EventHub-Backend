@@ -31,7 +31,7 @@ Chi tiết xử lý xung đột, thứ tự kiểm tra và mã lỗi nằm ở *
 
 | ID | Chức năng | Nội dung chính |
 |---|---|---|
-| UC01 | Đăng ký tài khoản | `full_name` cắt khoảng trắng, 2–100 ký tự. `email` cắt khoảng trắng, chuyển chữ thường, hợp lệ, ≤254 ký tự, chấp nhận mọi tên miền (không kiểm tra DNS). `password` ≥8 ký tự, có `password_confirmation`. Email trùng trả `422` tại `email`, kể cả khi hai request đụng `UNIQUE(email)` đồng thời (bắt lỗi trùng khóa của đúng ràng buộc này). Server gán `role=user`. Chưa xác minh email. Flutter chuyển sang đăng nhập và điền sẵn email. |
+| UC01 | Đăng ký tài khoản | `full_name` cắt khoảng trắng, 2–100 ký tự. `email` cắt khoảng trắng, chuyển chữ thường, hợp lệ, ≤254 ký tự, chấp nhận mọi tên miền (không kiểm tra DNS). `password` có ít nhất 8 ký tự, tối đa 72 byte UTF-8 theo giới hạn bcrypt, có `password_confirmation`. Email trùng trả `422` tại `email`, kể cả khi hai request đụng `UNIQUE(email)` đồng thời (bắt lỗi trùng khóa của đúng ràng buộc này). Server gán `role=user`. Chưa xác minh email. Flutter chuyển sang đăng nhập và điền sẵn email. |
 | UC02 | Đăng nhập | Email, mật khẩu đúng trả token Bearer và hồ sơ. Sai trả thông báo chung `INVALID_CREDENTIALS`. Token hết hạn sau **30 ngày** kể từ khi cấp. Khi mở lại app, Flutter gọi `GET /me`; `401` thì đăng nhập lại. |
 | UC03 | Đăng xuất | Thu hồi token hiện tại. Flutter xóa phiên cục bộ khi nhận `200` hoặc `401`. |
 | UC04 | Danh sách sự kiện | Hiện sự kiện chưa hủy và còn ít nhất một buổi chưa kết thúc (gồm cả sự kiện đóng đăng ký và sự kiện do chính người gọi tạo). Thẻ gồm ảnh, tiêu đề, trạng thái và buổi đại diện (mục 6.2). |
@@ -207,7 +207,7 @@ DELETE lặp sau khi đã xóa: `404 NOT_FOUND`.
 - Route chỉ có ID buổi: được tra `event_id` ngoài transaction để định vị, rồi **kiểm tra lại** sự tồn tại và quan hệ sau khi có khóa; mất thì `404`.
 - Service đọc lại dữ liệu từ các dòng đã khóa để kiểm tra quyền, tồn tại, `version` và điều kiện. Không tin dữ liệu nạp từ route/FormRequest ngoài việc định vị. Truy vấn đếm đăng ký thực hiện **sau** khi có đủ khóa (InnoDB `REPEATABLE READ`: truy vấn đọc thường đầu tiên trong transaction phải diễn ra sau khi đã lấy khóa).
 - Dùng `DB::transaction($callback, 3)` để retry khi deadlock. **Lấy `now` và kiểm tra điều kiện bên trong callback**, nên mỗi lần thử tự dùng mốc mới. Không cần cơ chế retry tự viết.
-- Email trùng: bắt `QueryException` có mã lỗi `1062` và tên chỉ mục **chứa** `email` (MySQL 8 ghi dạng `users.users_email_unique`, nên so khớp bằng "chứa", không so bằng) rồi trả `422` tại `email`; lỗi CSDL khác đi qua bộ xử lý lỗi chung.
+- Email trùng: bắt `QueryException` khi mã driver là `1062` và chỉ mục vi phạm là `users_email_unique`. Chấp nhận tên có tiền tố bảng như `users.users_email_unique`. Trả `422` tại `email`. Lỗi CSDL khác đi qua bộ xử lý lỗi chung.
 - Đổi ngày giữa các buổi sửa được (ví dụ hoán đổi 25-11 và 26-11) phải qua **ngày tạm**: validate toàn bộ kết quả cuối trước khi ghi → chuyển các buổi đổi ngày sang ngày tạm kiểu `DATE` hợp lệ, khác nhau và không trùng ngày đang có/ngày đích trong sự kiện → gán ngày đích và cập nhật các trường khác → thêm buổi mới. Giữ `id` và FK. Ngày tạm chỉ tồn tại trong transaction. Lỗi bất kỳ bước nào thì rollback toàn bộ.
 
 ### 5.3 Kiến trúc
@@ -314,6 +314,7 @@ Cùng một mã nguồn phải chạy được ở cả hai nơi **chỉ bằng 
 - Dọn token hết hạn: lên lịch `sanctum:prune-expired --hours=24` hằng ngày trong `routes/console.php`; README nêu cách chạy tay khi demo local.
 - **Giới hạn chung**: 60 request/phút, theo user ID đã xác thực, theo IP cho route công khai. Dùng chung bucket qua các route; các biến thể update dùng cùng giới hạn.
 - **Giới hạn đăng nhập**: dùng `RateLimiter`, khóa theo cặp `email chuẩn hóa|IP`, cửa sổ 60 giây, tối đa **10 lần sai**. Validate định dạng trước; request sai định dạng trả `422` và **không** tính lần sai. Chỉ tăng bộ đếm khi sai thông tin đăng nhập (lần sai thứ 10 vẫn trả `422 INVALID_CREDENTIALS`); request đăng nhập hợp lệ kế tiếp trong cửa sổ trả `429 TOO_MANY_REQUESTS` kèm `Retry-After` (giây). Đăng nhập thành công trước ngưỡng thì xóa bộ đếm. Cho cấu hình được ngưỡng và cửa sổ qua `.env`. Không bắt buộc nguyên tử khi nhiều login đồng thời cùng cặp (xem `PHAM-VI.md`).
+- Khi dùng bcrypt, đăng ký và đăng nhập từ chối mật khẩu dài quá 72 byte hoặc có ký tự NUL bằng `422` tại `errors.password`. Giới hạn tính theo byte UTF-8 để tránh việc bcrypt bỏ qua phần sau byte thứ 72.
 
 ## 8. Mã lỗi
 
@@ -396,6 +397,7 @@ README tiếng Việt, gồm: phiên bản thực tế (Laravel/PHP/MySQL); lệ
 | 1 | Các migration khung đã được commit | Bổ sung migration riêng cho từng bảng, đổi cột `users.name` sang `full_name` và giữ dữ liệu hiện có. Dừng nếu các bảng khung sự kiện, buổi hoặc đăng ký đã chứa dòng thiếu dữ liệu nghiệp vụ. | Giữ lịch sử migration và tránh sinh dữ liệu không có căn cứ. |
 | 1 | Phạm vi seed khung | Tạo ba tài khoản mẫu trong môi trường `local` hoặc `testing`. Dữ liệu sự kiện và ảnh mẫu làm ở giai đoạn 5. | Có thể kiểm tra seed trên MySQL ngay từ giai đoạn 1. |
 | 1 | Bốn cặp migration tạo bảng khung và bổ sung trường | Gộp từng cặp thành một file, giữ tên bốn migration bổ sung trường để Laravel nhận diện lịch sử. CSDL trống tạo trực tiếp bảng đầy đủ, CSDL có bảng khung chạy nhánh nâng cấp. | Giảm từ 10 xuống 6 file và giữ dữ liệu trên CSDL đã tạo trước khi gộp. |
+| 2 | Giới hạn kỹ thuật của bcrypt | Giữ trình băm đã dùng ở Giai đoạn 1. Kiểm tra mật khẩu tối đa 72 byte UTF-8 và từ chối ký tự NUL trước khi băm hoặc xác thực. | Giữ khả năng đăng nhập của tài khoản đã dùng bcrypt và tránh coi hai mật khẩu có cùng 72 byte đầu là một. |
 | 1 | Tách CSDL ứng dụng và CSDL kiểm thử | Dùng mẫu `.env.testing.example` và ghim PHPUnit vào CSDL `eventhub_test` qua kết nối `mysql`. | Bộ test chạy lại migration trên một CSDL riêng. |
 
 ## 15. Tài liệu đối chiếu

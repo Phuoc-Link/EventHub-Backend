@@ -121,3 +121,65 @@ Lỗi HTTP từ khung ứng dụng còn có `BAD_REQUEST` (400), `METHOD_NOT_ALL
 ### Ngày và giờ
 
 API nhận ngày dạng `DD-MM-YYYY` và giờ dạng `HH:mm:ss`. Lịch buổi lưu ngày và giờ theo `Asia/Ho_Chi_Minh`. Timestamp hệ thống lưu UTC và trả `DD-MM-YYYY HH:mm:ss` theo giờ Việt Nam. Timestamp chưa có giá trị trả `null`.
+
+## Tài khoản và hồ sơ
+
+Các đường dẫn dưới đây nằm dưới `/api/v1`. Gửi `Accept: application/json`. Với request JSON, gửi thêm `Content-Type: application/json`.
+
+| Method và đường dẫn | Request | Phản hồi thành công |
+|---|---|---|
+| `POST /register` | JSON có `full_name`, `email`, `password`, `password_confirmation` | `201`, `data` là hồ sơ |
+| `POST /login` | JSON có `email`, `password` | `200`, `data` gồm `token`, `token_type`, `expires_at` và `user` |
+| `GET /me` | Bearer token | `200`, `data` là hồ sơ của người gọi |
+| `PATCH /me` | Bearer token và JSON chứa trường cần cập nhật | `200`, `data` là hồ sơ sau cập nhật |
+| `POST /me` | Bearer token và multipart. Có thể kèm `_method=PATCH` | `200`, `data` là hồ sơ sau cập nhật |
+| `POST /logout` | Bearer token, body rỗng | `200`, `{"data":null}`. Chỉ thu hồi token đã gửi |
+
+### Ví dụ đăng ký và đăng nhập
+
+```json
+{"full_name":"Nguyễn An","email":"An@example.com","password":"mat-khau-mau","password_confirmation":"mat-khau-mau"}
+```
+
+Phản hồi của `POST /register`. `GET /me` và hai cách cập nhật hồ sơ trả cùng cấu trúc.
+
+```json
+{"data":{"id":12,"full_name":"Nguyễn An","email":"an@example.com","role":"user","avatar_url":null,"address":null}}
+```
+
+Gửi `{"email":"an@example.com","password":"mat-khau-mau"}` tới `POST /login`. Phản hồi ví dụ:
+
+```json
+{
+  "data":{
+    "token":"12|token-duoc-cap",
+    "token_type":"Bearer",
+    "expires_at":"22-12-2026 10:30:00",
+    "user":{"id":12,"full_name":"Nguyễn An","email":"an@example.com","role":"user","avatar_url":null,"address":null}
+  }
+}
+```
+
+Đăng nhập cấp token có hạn 30 ngày. Sau đó gửi `Authorization: Bearer <token>` để gọi `/me` hoặc `/logout`. `expires_at` là giờ Việt Nam. Email được cắt khoảng trắng và chuyển chữ thường. Email trùng trả `422/VALIDATION_FAILED` tại `errors.email`. Sai email hoặc mật khẩu hợp lệ về định dạng trả `422/INVALID_CREDENTIALS`.
+
+### Ví dụ cập nhật hồ sơ
+
+PATCH JSON với `{"address":null,"remove_avatar":true}` xóa địa chỉ và ảnh. Gửi tên qua `full_name` và địa chỉ qua `address`. Bỏ trường để giữ giá trị hiện tại.
+
+Tải ảnh bằng multipart. Ví dụ bằng PowerShell với `curl.exe`:
+
+```powershell
+curl.exe -X POST "http://localhost:8000/api/v1/me" -H "Accept: application/json" -H "Authorization: Bearer <token>" -F "_method=PATCH" -F "full_name=Nguyễn An" -F "avatar=@avatar.png"
+```
+
+Có thể bỏ phần `_method=PATCH` để gửi POST trực tiếp. Cờ xóa là `true`/`false` trong JSON, `1`/`0` trong multipart. Gửi ảnh mới kèm cờ xóa đang bật, gửi trường ngoài hợp đồng hoặc gửi ảnh sai loại hay quá 5.120 KiB trả `422`. Laravel nhận JPG, PNG và WebP. Cả body vượt giới hạn nhận trả `413`. `address` và `avatar_url` có thể là `null`. Ảnh có URL công khai tuyệt đối và tải được bằng GET.
+
+Thiếu token, token hết hạn hoặc đã thu hồi trả `401/UNAUTHENTICATED`. Giới hạn chung mặc định 60 request/phút. Lần nhập sai thông tin đăng nhập thứ 10 vẫn trả `422`. Lần tiếp theo trong cửa sổ 60 giây trả `429/TOO_MANY_REQUESTS` kèm `Retry-After`. Đăng nhập thành công trước ngưỡng xóa bộ đếm sai của cặp email và IP.
+
+### Cấu hình và vận hành
+
+- Bản hiện tại dùng bcrypt. Mật khẩu lúc đăng ký phải có ít nhất 8 ký tự. Đăng ký và đăng nhập đều từ chối mật khẩu dài quá 72 byte UTF-8 hoặc chứa ký tự NUL.
+- `API_RATE_LIMIT_PER_MINUTE` mặc định `60`, tính theo IP cho route công khai và theo ID người dùng cho route yêu cầu token. `LOGIN_MAX_ATTEMPTS` và `LOGIN_DECAY_SECONDS` mặc định `10` và `60`. Dùng `CACHE_STORE=file` cho môi trường demo.
+- Token Sanctum dùng `expires_at` của từng token. Flutter lưu token trong bộ lưu trữ bảo mật. Lệnh `php artisan sanctum:prune-expired --hours=24` được lên lịch hằng ngày. Có thể chạy lệnh này trực tiếp khi demo local.
+- `IMAGE_DISK` mặc định `public`. Với ổ đĩa local, chạy `php artisan storage:link`. Cấu hình `APP_URL` theo địa chỉ truy cập từ thiết bị. Khi chạy cổng 8000 trên máy phát triển, trình giả lập Android dùng `http://10.0.2.2:8000`, còn thiết bị thật dùng địa chỉ LAN của máy. Khi triển khai, dùng URL HTTPS của máy chủ.
+- Đặt `upload_max_filesize` và `post_max_size` tối thiểu `8M` để Laravel nhận được ảnh vượt nhẹ giới hạn 5 MB và trả lỗi `422` đúng trường. Đặt `display_errors=Off` để cảnh báo của PHP khi nhận body quá lớn không lẫn vào JSON API. Nếu dùng Nginx, cấu hình `client_max_body_size` phù hợp. PHP CLI và Apache có thể dùng tệp `php.ini` khác nhau.

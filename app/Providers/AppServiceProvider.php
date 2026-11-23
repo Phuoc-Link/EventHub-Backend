@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +22,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        RateLimiter::for('eventhub', function (Request $request): Limit {
+            $userId = $request->routeIs('api.public.*') ? null : $request->user()?->getAuthIdentifier();
+            $key = $userId === null ? 'ip:'.$request->ip() : 'user:'.$userId;
+
+            return Limit::perMinute(config('eventhub.api_rate_limit_per_minute'))->by($key);
+        });
     }
 }

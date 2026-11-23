@@ -2,28 +2,13 @@
 
 namespace App\Http\Requests\V1\Auth;
 
-use Illuminate\Contracts\Validation\ValidationRule;
-use Illuminate\Foundation\Http\FormRequest;
-
-class LoginRequest extends FormRequest
+class LoginRequest extends CredentialsRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
-    public function authorize(): bool
-    {
-        return false;
-    }
-
-    /**
-     * Get the validation rules that apply to the request.
-     *
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         return [
-            //
+            'email' => ['bail', 'required', 'string', 'max:254', 'email:rfc'],
+            'password' => ['bail', 'required', 'string', $this->validatePasswordBytes(...)],
         ];
     }
 }

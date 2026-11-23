@@ -67,7 +67,7 @@
 | Tách hủy sự kiện và hủy đăng ký | Hủy sự kiện: `status = da_huy`. Hủy đăng ký: `status = da_huy_dang_ky`. Gửi nhầm giá trị của loại kia trả `422`. `da_huy` chỉ dùng cho sự kiện. |
 | Điều kiện cập nhật **và hủy** sự kiện | Không còn dựa vào giờ bắt đầu buổi đầu. Dựa vào **trạng thái**: cập nhật và hủy đều được khi chưa hủy và còn ít nhất một buổi `mo_dang_ky` hoặc `dong_dang_ky` (đầy). Dùng một hàm kiểm tra chung, hai cờ `can_edit` và `can_cancel_event` cùng điều kiện. Buổi `dang_dien_ra`/`da_ket_thuc` bị khóa khi cập nhật (gửi lại nguyên trạng, không đổi, không xóa). |
 | Mã lỗi | Thêm `EVENT_LOCKED` (sự kiện không còn buổi sửa được; dùng chung cho cập nhật và hủy) và `SCHEDULE_NOT_EDITABLE` (đổi/bỏ buổi bị khóa). **Bỏ** `EVENT_ALREADY_STARTED`. |
-| Môi trường CSDL | MariaDB 10.4.32 → **MySQL 8.0+**. Đặt `DB_CONNECTION=mysql`, collation `utf8mb4_unicode_ci`, strict mode; so khớp lỗi trùng khóa email bằng mã `1062` + tên chỉ mục chứa `email`. |
+| Môi trường CSDL | MariaDB 10.4.32 → **MySQL 8.0+**. Đặt `DB_CONNECTION=mysql`, collation `utf8mb4_unicode_ci` và strict mode. Lỗi email trùng là mã `1062` tại chỉ mục `users_email_unique`, kể cả khi tên có tiền tố bảng. |
 | Giới hạn số buổi | Tối đa 30 buổi mỗi sự kiện. |
 | Dọn token | `sanctum:prune-expired` lên lịch hằng ngày. |
 | Tìm kiếm | Quy định rõ không phân biệt dấu và escape cả `\`. |

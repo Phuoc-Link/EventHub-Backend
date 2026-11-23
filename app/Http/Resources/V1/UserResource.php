@@ -2,9 +2,12 @@
 
 namespace App\Http\Resources\V1;
 
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Storage;
 
+/** @mixin User */
 class UserResource extends JsonResource
 {
     /**
@@ -14,6 +17,15 @@ class UserResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return parent::toArray($request);
+        return [
+            'id' => $this->id,
+            'full_name' => $this->full_name,
+            'email' => $this->email,
+            'role' => $this->role->value,
+            'avatar_url' => $this->avatar_url === null
+                ? null
+                : url(Storage::disk(config('filesystems.image_disk'))->url($this->avatar_url)),
+            'address' => $this->address,
+        ];
     }
 }
