@@ -59,6 +59,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => 'InnoDB',
+            // Đọc và ghi mốc hệ thống theo UTC. Ngày và giờ của buổi được lưu riêng.
             'timezone' => '+00:00',
             'isolation_level' => 'REPEATABLE READ',
             'options' => extension_loaded('pdo_mysql') ? array_filter([

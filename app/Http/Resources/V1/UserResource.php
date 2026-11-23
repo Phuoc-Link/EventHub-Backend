@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Storage;
 class UserResource extends JsonResource
 {
     /**
-     * Transform the resource into an array.
+     * Dùng cùng một cấu trúc hồ sơ cho đăng ký, đăng nhập và /me.
      *
      * @return array<string, mixed>
      */
@@ -22,6 +22,7 @@ class UserResource extends JsonResource
             'full_name' => $this->full_name,
             'email' => $this->email,
             'role' => $this->role->value,
+            // Đổi đường dẫn lưu trữ trong CSDL thành URL mà ứng dụng có thể tải.
             'avatar_url' => $this->avatar_url === null
                 ? null
                 : url(Storage::disk(config('filesystems.image_disk'))->url($this->avatar_url)),

@@ -27,9 +27,11 @@ class AuthController extends Controller
         $result = $auth->login($request->validated(), (string) $request->ip());
 
         if ($result === null) {
+            // Email sai và mật khẩu sai dùng chung một phản hồi.
             return ApiResponse::error('INVALID_CREDENTIALS', 'Email hoặc mật khẩu không chính xác.', 422);
         }
 
+        // Trả token mới cho thiết bị và đổi giờ hết hạn sang giờ Việt Nam.
         return ApiResponse::success([
             'token' => $result['token']->plainTextToken,
             'token_type' => 'Bearer',
@@ -46,6 +48,7 @@ class AuthController extends Controller
             );
         }
 
+        // Thu hồi đúng token đã xác thực yêu cầu này. Các thiết bị khác giữ phiên riêng.
         $request->user()->currentAccessToken()->delete();
 
         return ApiResponse::success(null);

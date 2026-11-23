@@ -20,6 +20,7 @@ class DemoSeeder extends Seeder
             'user2@eventhub.test' => 'Người tham gia mẫu 2',
         ];
 
+        // Tìm theo email để chạy seed nhiều lần vẫn giữ hồ sơ và mật khẩu hiện có.
         foreach ($accounts as $email => $fullName) {
             User::query()->firstOrCreate(
                 ['email' => $email],

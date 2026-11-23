@@ -8,7 +8,7 @@ use App\Models\User;
 class EventPolicy
 {
     /**
-     * Determine whether the user can view any models.
+     * Tài khoản đã đăng nhập được xem danh sách sự kiện.
      */
     public function viewAny(User $user): bool
     {
@@ -16,7 +16,7 @@ class EventPolicy
     }
 
     /**
-     * Determine whether the user can view the model.
+     * Tài khoản đã đăng nhập được xem chi tiết, kể cả sự kiện đã hủy hoặc kết thúc.
      */
     public function view(User $user, Event $event): bool
     {
@@ -24,7 +24,7 @@ class EventPolicy
     }
 
     /**
-     * Determine whether the user can create models.
+     * Tài khoản đã đăng nhập được tạo sự kiện của mình.
      */
     public function create(User $user): bool
     {
@@ -32,7 +32,7 @@ class EventPolicy
     }
 
     /**
-     * Determine whether the user can update the model.
+     * Xác nhận quyền của người tạo. Service kiểm tra trạng thái sự kiện và phiên bản.
      */
     public function update(User $user, Event $event): bool
     {

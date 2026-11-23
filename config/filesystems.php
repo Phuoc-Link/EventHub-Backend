@@ -15,6 +15,7 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    // Ổ đĩa phục vụ ảnh đại diện và ảnh bìa qua URL công khai.
     'image_disk' => env('IMAGE_DISK', 'public'),
 
     /*

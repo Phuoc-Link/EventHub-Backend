@@ -19,6 +19,7 @@ final class EventState
         $start = $this->clock->scheduleDateTime($schedule->date, $schedule->start_time);
         $end = $this->clock->scheduleDateTime($schedule->date, $schedule->end_time);
 
+        // Xét giờ kết thúc và bắt đầu trước. Chỉ xét sức chứa khi buổi chưa bắt đầu.
         return match (true) {
             $now >= $end => ScheduleStatus::Finished,
             $now >= $start => ScheduleStatus::InProgress,
@@ -44,6 +45,7 @@ final class EventState
 
     public function statusFromSummary(Event $event, bool $hasOpen, bool $hasUnfinished): EventStatus
     {
+        // Hủy sự kiện có ưu tiên cao nhất. Một buổi còn mở đủ để cả sự kiện mở đăng ký.
         return match (true) {
             $event->cancelled_at !== null => EventStatus::Cancelled,
             $hasOpen => EventStatus::OpenForRegistration,
@@ -54,6 +56,7 @@ final class EventState
 
     public function isScheduleEditable(ScheduleStatus $status): bool
     {
+        // Buổi đã đầy vẫn sửa được nếu chưa bắt đầu.
         return $status === ScheduleStatus::OpenForRegistration || $status === ScheduleStatus::ClosedForRegistration;
     }
 
@@ -74,6 +77,7 @@ final class EventState
 
     public function discoveryScheduleSummary(CarbonImmutable $now): Builder
     {
+        // Tính số đăng ký còn hiệu lực theo buổi để phục vụ lọc và phân trang ngay trong SQL.
         $activeRegistrations = Registration::query()
             ->active()
             ->select('schedule_id')
@@ -81,6 +85,7 @@ final class EventState
             ->groupBy('schedule_id');
 
         $localNow = $now->format('Y-m-d H:i:s');
+        // Ngày và giờ trong lịch được lưu theo giờ Việt Nam. So sánh với cùng múi giờ.
         $endsAfterNow = 'TIMESTAMP(schedules.date, schedules.end_time) > ?';
         $startsAfterNow = 'TIMESTAMP(schedules.date, schedules.start_time) > ?';
 
@@ -115,6 +120,7 @@ final class EventState
             return;
         }
 
+        // Khám phá mặc định giữ cả sự kiện mở và đóng đăng ký nếu vẫn còn buổi chưa kết thúc.
         $query->whereNotNull('schedule_summary.first_unfinished_date');
 
         if ($status !== null) {

@@ -57,7 +57,7 @@ class ConcurrentRegistrationTest extends TestCase
                 $this->assertTrue($ready, 'A registration worker exited before reaching INSERT.');
             }
 
-            // Both requests have passed validation. Release them at the INSERT boundary.
+            // Khi cả hai đã qua kiểm tra, cho hai request cùng thử ghi vào CSDL.
             foreach ($streams as $i => $stream) {
                 $stream->write("insert\n");
                 $stream->close();

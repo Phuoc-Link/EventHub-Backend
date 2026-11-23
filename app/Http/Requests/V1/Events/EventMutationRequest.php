@@ -13,6 +13,7 @@ abstract class EventMutationRequest extends FormRequest
 
     public function validationData(): array
     {
+        // Gom trường JSON hoặc multipart cùng file tải lên để dùng chung bộ validation.
         $data = array_replace($this->isJson() ? $this->json()->all() : $this->request->all(), $this->allFiles());
 
         if (array_key_exists('version', $data)) {
@@ -28,6 +29,7 @@ abstract class EventMutationRequest extends FormRequest
 
     public function rules(): array
     {
+        // Khi cập nhật, trường có thể được bỏ qua. Trường đã gửi phải có giá trị hợp lệ.
         $required = $this->updating() ? ['sometimes', 'required'] : ['required'];
         $scheduleKeys = $this->updating() ? 'id,date,start_time,end_time,location,capacity' : 'date,start_time,end_time,location,capacity';
 
@@ -58,6 +60,7 @@ abstract class EventMutationRequest extends FormRequest
     public function after(): array
     {
         return [function (Validator $validator): void {
+            // Xem phương thức HTTP gốc để nhận cả POST multipart có thêm _method=PATCH.
             $multipart = $this->isMultipartPost();
             $expectedJsonMethod = $this->updating() ? 'PATCH' : 'POST';
 
@@ -95,6 +98,7 @@ abstract class EventMutationRequest extends FormRequest
     {
         $data = $this->validated();
 
+        // Đổi ngày sang dạng YYYY-MM-DD để service so sánh và lưu vào CSDL.
         if (isset($data['schedules'])) {
             foreach ($data['schedules'] as &$schedule) {
                 $schedule['date'] = $clock->parseDate($schedule['date']);
@@ -112,9 +116,10 @@ abstract class EventMutationRequest extends FormRequest
     private function normalizeSchedules(mixed $value): mixed
     {
         if ($this->isMultipartPost()) {
+            // Trong multipart, schedules là một trường văn bản chứa mảng JSON.
             $entries = is_string($value) ? json_decode($value) : null;
         } else {
-            // Inspect the raw type so a JSON object with numeric keys cannot become a list.
+            // Đọc JSON gốc để phân biệt mảng với object có các khóa dạng số.
             $entries = json_decode($this->getContent())->schedules ?? null;
         }
 

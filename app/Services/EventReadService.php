@@ -22,8 +22,11 @@ final class EventReadService
 
     public function discover(array $filters): LengthAwarePaginator
     {
+        // Dùng cùng một mốc giờ để lọc bằng SQL và tính trạng thái trả về.
         $now = $this->clock->now();
         $status = isset($filters['status']) ? EventStatus::from($filters['status']) : null;
+
+        // Thẻ Khám phá hiển thị một buổi đại diện, chọn từ toàn bộ lịch của sự kiện.
         $representativeDate = match ($status) {
             EventStatus::Cancelled => 'schedule_summary.first_date',
             EventStatus::Finished => 'schedule_summary.last_date',
@@ -50,6 +53,7 @@ final class EventReadService
         $this->state->filterDiscovery($events, $status);
         $this->filterDiscovery($events, $filters);
 
+        // Dùng ID làm tiêu chí cuối để thứ tự ổn định khi các sự kiện trùng mốc giờ.
         match ($status) {
             EventStatus::Cancelled => $events->orderByDesc('events.cancelled_at')->orderByDesc('events.id'),
             EventStatus::Finished => $events->orderByDesc('display_schedule.date')->orderByDesc('display_schedule.end_time')->orderByDesc('events.id'),
@@ -83,6 +87,7 @@ final class EventReadService
 
     private function withViewerSchedules(Builder $events, User $viewer): Builder
     {
+        // Đếm đăng ký còn hiệu lực của cả buổi. Chỉ tải bản ghi đăng ký của người xem.
         return $events->with([
             'schedules' => fn ($schedules) => $schedules->orderBy('date')
                 ->withCount(['registrations as registered_count' => fn (Builder $registrations) => $registrations->active()])
@@ -93,7 +98,7 @@ final class EventReadService
     private function filterDiscovery(Builder $events, array $filters): void
     {
         if (isset($filters['q']) && $filters['q'] !== '') {
-            // Use an explicit escape character so backslashes in bound input remain literal.
+            // Dùng ! để tìm %, _ và dấu gạch chéo ngược theo nghĩa đen trong LIKE.
             $pattern = '%'.strtr($filters['q'], ['!' => '!!', '%' => '!%', '_' => '!_', '\\' => '!\\']).'%';
 
             $events->where(fn (Builder $search) => $search
@@ -103,6 +108,7 @@ final class EventReadService
         }
 
         if (isset($filters['start_date']) || isset($filters['end_date'])) {
+            // Khoảng ngày và từ khóa có thể khớp ở hai buổi khác nhau của cùng sự kiện.
             $events->whereHas('schedules', function (Builder $schedules) use ($filters): void {
                 if (isset($filters['start_date'])) {
                     $schedules->where('date', '>=', $filters['start_date']);

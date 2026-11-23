@@ -20,10 +20,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) use ($isApiRequest): void {
+        // Với API, thiếu xác thực sẽ đi vào luồng trả lỗi JSON 401.
         $middleware->redirectGuestsTo(fn (Request $request) => $isApiRequest($request) ? null : route('login'));
     })
     ->withExceptions(function (Exceptions $exceptions) use ($isApiRequest): void {
         $exceptions->render(function (Throwable $exception, Request $request) use ($isApiRequest): ?JsonResponse {
+            // Giao lại cho Laravel nếu ngoài API hoặc lỗi nghiệp vụ đã kèm phản hồi.
             if ($isApiRequest($request) === false || $exception instanceof HttpResponseException) {
                 return null;
             }
@@ -52,6 +54,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     : ['HTTP_ERROR', 'Không thể xử lý yêu cầu.'],
             };
 
+            // Giữ các header như Retry-After của 429 và Allow của 405.
             $headers = $exception instanceof HttpExceptionInterface ? $exception->getHeaders() : [];
 
             return ApiResponse::error($code, $message, $status, headers: $headers);

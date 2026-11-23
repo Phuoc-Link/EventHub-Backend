@@ -27,6 +27,7 @@ class Registration extends Model
 
     public function scopeActive(Builder $query): Builder
     {
+        // Chỉ đăng ký chưa bị hủy mới được tính vào sức chứa của buổi.
         return $query->whereNull('registrations.cancelled_at');
     }
 

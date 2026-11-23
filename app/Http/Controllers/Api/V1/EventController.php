@@ -25,6 +25,7 @@ class EventController extends Controller
     {
         $events = $this->reader->discover($request->filters($this->clock));
 
+        // Link chuyển trang giữ bộ lọc gốc, gồm ngày ở dạng DD-MM-YYYY.
         return ApiResponse::paginated($events, fn (array $event) => $event, $request->only(['q', 'status', 'start_date', 'end_date']));
     }
 
@@ -46,11 +47,13 @@ class EventController extends Controller
         $user = $request->user();
         $event = $this->writer->create($user, $request->eventData($this->clock));
 
+        // Đọc lại sau khi lưu để phản hồi có đủ lịch, số chỗ và quyền thao tác.
         return ApiResponse::success($this->reader->detail($user, $event->getKey()), 201);
     }
 
     public function update(UpdateEventRequest $request, string $event): JsonResponse
     {
+        // Service kiểm tra quyền sở hữu và phiên bản trong transaction trước khi ghi.
         $user = $request->user();
         $updated = $this->writer->update($user, $event, $request->eventData($this->clock));
 

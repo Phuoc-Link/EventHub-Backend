@@ -7,6 +7,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 
 final class ApiResponse
 {
+    // Hợp đồng chung cho các danh sách phân trang.
     public const PER_PAGE = 20;
 
     public static function success(mixed $data, int $status = 200): JsonResponse
@@ -16,10 +17,13 @@ final class ApiResponse
 
     public static function paginated(LengthAwarePaginator $paginator, callable $transform, array $query = []): JsonResponse
     {
+        // Giữ tiêu chí tìm kiếm và lọc khi người dùng chuyển trang.
         $paginator->appends($query);
 
         $currentPage = $paginator->currentPage();
         $lastPage = $paginator->lastPage();
+
+        // Trang vượt phạm vi vẫn trả thông tin phân trang để ứng dụng xử lý.
         $outOfRange = $currentPage > $lastPage;
 
         return response()->json([

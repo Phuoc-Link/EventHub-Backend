@@ -16,6 +16,7 @@ class UpdateProfileRequest extends FormRequest
 
     public function validationData(): array
     {
+        // Gộp các trường văn bản và file để dùng cùng bộ kiểm tra cho cả hai kiểu gửi.
         $body = $this->isJson() ? $this->json()->all() : $this->request->all();
 
         return array_replace($body, $this->allFiles());
@@ -23,6 +24,7 @@ class UpdateProfileRequest extends FormRequest
 
     public function rules(): array
     {
+        // Cập nhật từng phần. Địa chỉ có thể gửi null để xóa giá trị cũ.
         return [
             'full_name' => ['sometimes', 'required', 'string', 'min:2', 'max:100'],
             'address' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -50,6 +52,7 @@ class UpdateProfileRequest extends FormRequest
             }
 
             if ($multipart && $this->request->get('_method') === 'PATCH') {
+                // _method là trường của multipart để Laravel nhận yêu cầu dưới dạng PATCH.
                 $profileFields[] = '_method';
             }
 

@@ -12,7 +12,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class RegistrationResource extends JsonResource
 {
     /**
-     * Transform the resource into an array.
+     * Trả trạng thái đăng ký và các mốc thời gian theo giờ Việt Nam.
      *
      * @return array<string, mixed>
      */

@@ -37,6 +37,7 @@ return [
     |
     */
 
+    // API di động xác thực bằng Bearer token, nên bỏ qua các guard phiên web.
     'guard' => [],
 
     /*

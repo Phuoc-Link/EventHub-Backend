@@ -15,6 +15,7 @@ class ProfileService
 {
     public function update(User $user, array $data): User
     {
+        // Tên và địa chỉ chỉ được cập nhật khi có mặt trong yêu cầu.
         $fields = Arr::only($data, ['full_name', 'address']);
         $avatar = $data['avatar'] ?? null;
         $removeAvatar = in_array($data['remove_avatar'] ?? false, [true, '1'], true);
@@ -23,11 +24,13 @@ class ProfileService
         $newPath = $filename === null ? null : 'avatars/'.$filename;
 
         try {
+            // Ghi file một lần ở ngoài transaction để lần thử lại chỉ ghi CSDL.
             if ($avatar !== null && $disk->putFileAs('avatars', $avatar, $filename, 'public') === false) {
                 throw new RuntimeException('Không thể lưu ảnh đại diện.');
             }
 
             return DB::transaction(function () use ($user, $fields, $newPath, $removeAvatar, $disk): User {
+                // Khóa hàng người dùng để đọc ảnh hiện tại trước khi thay đổi hồ sơ.
                 $profile = User::query()->lockForUpdate()->findOrFail($user->getKey());
                 $oldPath = $profile->avatar_url;
                 $profile->forceFill($fields);
@@ -40,6 +43,7 @@ class ProfileService
                     throw new RuntimeException('Không thể cập nhật hồ sơ.');
                 }
 
+                // Chờ CSDL lưu xong rồi mới dọn file cũ thuộc thư mục ảnh do ứng dụng quản lý.
                 if (is_string($oldPath) && $oldPath !== $profile->avatar_url && preg_match('~\Aavatars/[a-z0-9_-]+\.(?:jpe?g|png|webp)\z~i', $oldPath)) {
                     DB::afterCommit(fn () => $this->deleteAvatar($disk, $oldPath, checkReferences: true));
                 }
@@ -47,6 +51,7 @@ class ProfileService
                 return $profile;
             }, 3);
         } catch (Throwable $exception) {
+            // Nếu cập nhật thất bại, dọn file mới chưa được hồ sơ sử dụng.
             if ($newPath !== null) {
                 $this->deleteAvatar($disk, $newPath);
             }
@@ -58,6 +63,7 @@ class ProfileService
     private function deleteAvatar(Filesystem $disk, string $path, bool $checkReferences = false): void
     {
         try {
+            // Giữ file cũ nếu một hồ sơ khác vẫn đang tham chiếu đến nó.
             if ($checkReferences && User::query()->where('avatar_url', $path)->exists()) {
                 return;
             }

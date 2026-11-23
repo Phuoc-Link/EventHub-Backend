@@ -24,6 +24,7 @@ class ListEventsRequest extends FormRequest
     public function after(BusinessClock $clock): array
     {
         return [function (Validator $validator) use ($clock): void {
+            // Hai đầu khoảng lọc đều tùy chọn. Chỉ so sánh khi cả hai ngày hợp lệ.
             $filters = $validator->getData();
             if (! isset($filters['start_date'], $filters['end_date']) || $validator->errors()->hasAny(['start_date', 'end_date'])) {
                 return;

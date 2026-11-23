@@ -19,7 +19,7 @@ class User extends Authenticatable
     ];
 
     /**
-     * The attributes that are mass assignable.
+     * Chỉ cho phép gán các trường đăng ký này qua mảng dữ liệu.
      *
      * @var list<string>
      */
@@ -30,7 +30,7 @@ class User extends Authenticatable
     ];
 
     /**
-     * The attributes that should be hidden for serialization.
+     * Ẩn dữ liệu xác thực khi mô hình được chuyển sang mảng hoặc JSON.
      *
      * @var list<string>
      */
@@ -40,7 +40,7 @@ class User extends Authenticatable
     ];
 
     /**
-     * Get the attributes that should be cast.
+     * Eloquent băm mật khẩu khi gán và đọc role dưới dạng enum.
      *
      * @return array<string, string>
      */

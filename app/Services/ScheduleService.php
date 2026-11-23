@@ -23,6 +23,7 @@ class ScheduleService
 
     public function registeredCounts(Collection $schedules): Collection
     {
+        // Đếm theo từng ID buổi trong một truy vấn, chỉ tính đăng ký chưa hủy.
         return Registration::query()
             ->whereIn('schedule_id', $schedules->keys())
             ->whereNull('cancelled_at')
@@ -36,12 +37,14 @@ class ScheduleService
         $seen = [];
         $errors = [];
         foreach ($submitted as $index => $entry) {
+            // Đưa vị trí dòng vào tên trường báo lỗi để ứng dụng đánh dấu đúng buổi.
             $date = $entry['date'];
             if (isset($seen[$date])) {
                 $errors["schedules.$index.date"] = 'Mỗi ngày chỉ được có một buổi.';
             }
             $seen[$date] = true;
 
+            // Buổi đã bắt đầu được giữ nguyên nên chỉ áp dụng giới hạn giờ bắt đầu cho buổi sửa được và buổi mới.
             if (! in_array($entry['id'] ?? null, $lockedIds, true)
                 && $this->clock->scheduleDateTime($date, $entry['start_time'])->lessThanOrEqualTo($now)) {
                 $errors["schedules.$index.start_time"] = 'Giờ bắt đầu phải sau thời điểm hiện tại.';
@@ -74,6 +77,8 @@ class ScheduleService
         CarbonImmutable $now,
     ): void {
         $byId = $this->indexSubmitted($existing, $submitted);
+
+        // Buổi đang diễn ra hoặc đã kết thúc phải xuất hiện trong lịch gửi lên với dữ liệu y như cũ.
         $lockedIds = $statuses->reject($this->state->isScheduleEditable(...))->keys()->all();
         foreach ($lockedIds as $id) {
             $entry = $byId[$id] ?? null;
@@ -84,12 +89,14 @@ class ScheduleService
         }
 
         $this->validateDates($submitted, $now, $lockedIds);
+        // Sức chứa mới phải đủ cho những người vẫn đang đăng ký.
         foreach ($byId as $id => $entry) {
             if ($entry['capacity'] < (int) $registeredCounts->get($id, 0)) {
                 throw new HttpResponseException(ApiResponse::error('CAPACITY_BELOW_ACTIVE_REGISTRATIONS', 'Sức chứa không thể thấp hơn số đăng ký còn hiệu lực.', 409));
             }
         }
 
+        // Buổi đang lưu nhưng bị bỏ khỏi danh sách là yêu cầu xóa buổi.
         $removed = array_values(array_diff($existing->keys()->all(), array_keys($byId)));
         foreach ($removed as $id) {
             if ((int) $registeredCounts->get($id, 0) > 0) {
@@ -98,12 +105,14 @@ class ScheduleService
         }
 
         if ($removed !== []) {
+            // Xóa đăng ký đã hủy trước vì khóa ngoại vẫn liên kết các bản ghi đó với buổi.
             Registration::query()->whereIn('schedule_id', $removed)->whereNotNull('cancelled_at')->delete();
             $event->schedules()->whereKey($removed)->delete();
         }
 
         $this->moveChangedDatesAside($existing, $submitted, $byId);
 
+        // Cập nhật bản ghi hiện có để giữ ID buổi và các đăng ký liên quan.
         foreach ($byId as $id => $entry) {
             if (! in_array($id, $lockedIds, true)) {
                 $this->save($existing[$id], Arr::only($entry, self::FIELDS));
@@ -119,6 +128,7 @@ class ScheduleService
         foreach ($submitted as $index => $entry) {
             $id = $entry['id'] ?? null;
             if ($id === null) {
+                // Buổi mới không có ID và sẽ được tạo sau khi xử lý các buổi cũ.
                 continue;
             }
 
@@ -140,6 +150,7 @@ class ScheduleService
 
     private function moveChangedDatesAside(Collection $existing, array $submitted, array $byId): void
     {
+        // Chọn ngày tạm ngoài lịch cũ và lịch mới. Hoán đổi trực tiếp sẽ vi phạm quy tắc mỗi ngày một buổi.
         $occupied = array_fill_keys(array_merge($existing->pluck('date')->all(), array_column($submitted, 'date')), true);
         $temporary = CarbonImmutable::create(1000, 1, 1, 0, 0, 0, 'UTC');
         foreach ($byId as $id => $entry) {
@@ -148,7 +159,6 @@ class ScheduleService
                 continue;
             }
 
-            // Free all moving dates before assigning any final dates.
             while (isset($occupied[$temporary->toDateString()])) {
                 $temporary = $temporary->addDay();
             }

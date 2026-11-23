@@ -17,6 +17,7 @@ abstract class CredentialsRequest extends FormRequest
     {
         $email = $this->json('email');
 
+        // Đăng ký và đăng nhập dùng cùng dạng email để lưu, tra cứu và đếm lần nhập sai.
         if (is_string($email)) {
             $this->json()->set('email', mb_strtolower(trim($email)));
         }
@@ -29,6 +30,7 @@ abstract class CredentialsRequest extends FormRequest
                 $validator->errors()->add('body', 'Nội dung yêu cầu phải dùng định dạng JSON.');
             }
 
+            // Danh sách trường hợp lệ được khai báo riêng cho đăng ký và đăng nhập.
             foreach (array_keys(array_diff_key($this->all(), $this->rules())) as $field) {
                 $validator->errors()->add($field, 'Trường này không được hỗ trợ.');
             }
@@ -37,6 +39,7 @@ abstract class CredentialsRequest extends FormRequest
 
     protected function validatePasswordBytes(string $attribute, string $value, Closure $fail): void
     {
+        // Kiểm tra giới hạn theo byte và từ chối mật khẩu có byte NUL trước khi gọi bcrypt.
         if (strlen($value) > 72) {
             $fail('Mật khẩu không được dài quá 72 byte.');
         } elseif (str_contains($value, "\0")) {

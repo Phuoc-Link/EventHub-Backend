@@ -22,12 +22,13 @@ class ScheduleResource extends JsonResource
     }
 
     /**
-     * Transform the resource into an array.
+     * Trả lịch buổi, số chỗ và thao tác đăng ký của người xem.
      *
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array
     {
+        // Quan hệ này chứa riêng đăng ký của người xem, kể cả đăng ký đã hủy.
         $registration = $this->registrations->first();
         $registered = $registration !== null && $registration->cancelled_at === null;
         $registeredCount = (int) $this->registered_count;
@@ -44,6 +45,7 @@ class ScheduleResource extends JsonResource
             'status' => $this->status->value,
             'my_registration' => $registration === null ? null : RegistrationResource::make($registration)->resolve($request),
             'can_register' => $this->viewerMayJoinEvent && ! $registered && $this->status === ScheduleStatus::OpenForRegistration,
+            // Nếu sự kiện đã hủy, người đăng ký vẫn có thể hủy đăng ký của mình.
             'can_cancel_registration' => $registered && ($this->eventCancelled || app(EventState::class)->isScheduleEditable($this->status)),
         ];
     }

@@ -15,6 +15,7 @@ class ProfileController extends Controller
 {
     public function show(Request $request): JsonResponse
     {
+        // Route /me lấy hồ sơ của chính tài khoản đã xác thực bằng token.
         $user = $request->user();
         Gate::authorize('view', $user);
 

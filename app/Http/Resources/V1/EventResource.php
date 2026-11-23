@@ -27,7 +27,7 @@ class EventResource extends JsonResource
     }
 
     /**
-     * Transform the resource into an array.
+     * Trả cấu trúc riêng cho thẻ Khám phá, danh sách sự kiện của chủ và trang chi tiết.
      *
      * @return array<string, mixed>
      */
@@ -36,6 +36,7 @@ class EventResource extends JsonResource
         $clock = app(BusinessClock::class);
         $state = app(EventState::class);
 
+        // Thẻ Khám phá dùng buổi đại diện đã chọn trong SQL.
         if ($this->viewer === null) {
             $status = $state->statusFromSummary($this->resource, (bool) $this->has_open, $this->first_unfinished_date !== null);
 
@@ -55,6 +56,7 @@ class EventResource extends JsonResource
             $schedule->id => $state->scheduleStatus($schedule, $this->now, (int) $schedule->registered_count),
         ]);
         $status = $state->eventStatus($this->resource, $statuses);
+        // Tính quyền thao tác theo tài khoản đang xem và trạng thái hiện tại.
         $isOwner = $this->creator_id === $this->viewer->getKey();
         $cancelled = $status === EventStatus::Cancelled;
         $canEdit = $isOwner && $state->canEdit($this->resource, $statuses);
@@ -73,6 +75,7 @@ class EventResource extends JsonResource
             'can_delete' => $isOwner && $cancelled && ! $this->schedules->contains(fn (Schedule $schedule) => $schedule->registered_count > 0),
         ];
 
+        // Trang chi tiết trả thêm thông tin người tạo và phiên bản dùng khi mở form sửa.
         if ($this->includeDetails) {
             $payload += [
                 'description' => $this->description,
