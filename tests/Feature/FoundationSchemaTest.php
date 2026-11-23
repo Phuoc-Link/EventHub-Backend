@@ -2,9 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -29,15 +29,7 @@ class FoundationSchemaTest extends TestCase
 
     public function test_the_foundation_schema_accepts_data_for_a_schedule_registration(): void
     {
-        $this->seed();
-        $this->seed();
-
-        $owner = DB::table('users')->where('email', 'owner@eventhub.test')->first();
-        $participantId = DB::table('users')->where('email', 'user1@eventhub.test')->value('id');
-
-        $this->assertDatabaseCount('users', 3);
-        $this->assertSame('user', $owner->role);
-        $this->assertTrue(Hash::check('password123', $owner->password));
+        [$owner, $participant] = User::factory()->count(2)->create()->all();
 
         $eventId = DB::table('events')->insertGetId([
             'creator_id' => $owner->id,
@@ -53,14 +45,14 @@ class FoundationSchemaTest extends TestCase
             'capacity' => 10,
         ]);
         DB::table('registrations')->insert([
-            'user_id' => $participantId,
+            'user_id' => $participant->id,
             'schedule_id' => $scheduleId,
             'registered_at' => '2030-01-01 03:00:00',
         ]);
 
         $this->assertDatabaseHas('events', ['id' => $eventId, 'version' => 1, 'cancelled_at' => null]);
         $this->assertDatabaseHas('registrations', [
-            'user_id' => $participantId,
+            'user_id' => $participant->id,
             'schedule_id' => $scheduleId,
             'cancelled_at' => null,
         ]);

@@ -399,6 +399,8 @@ README tiếng Việt, gồm: phiên bản thực tế (Laravel/PHP/MySQL); lệ
 | 1 | Bốn cặp migration tạo bảng khung và bổ sung trường | Gộp từng cặp thành một file, giữ tên bốn migration bổ sung trường để Laravel nhận diện lịch sử. CSDL trống tạo trực tiếp bảng đầy đủ, CSDL có bảng khung chạy nhánh nâng cấp. | Giảm từ 10 xuống 6 file và giữ dữ liệu trên CSDL đã tạo trước khi gộp. |
 | 2 | Giới hạn kỹ thuật của bcrypt | Giữ trình băm đã dùng ở Giai đoạn 1. Kiểm tra mật khẩu tối đa 72 byte UTF-8 và từ chối ký tự NUL trước khi băm hoặc xác thực. | Giữ khả năng đăng nhập của tài khoản đã dùng bcrypt và tránh coi hai mật khẩu có cùng 72 byte đầu là một. |
 | 1 | Tách CSDL ứng dụng và CSDL kiểm thử | Dùng mẫu `.env.testing.example` và ghim PHPUnit vào CSDL `eventhub_test` qua kết nối `mysql`. | Bộ test chạy lại migration trên một CSDL riêng. |
+| 5 | Chạy lại seed sau khi đã thao tác với dữ liệu mẫu | Nhận diện tài khoản theo email và sự kiện theo chủ cùng tiêu đề mẫu. Giữ hồ sơ, lịch và đăng ký đã có. Dùng CSDL demo mới hoặc được phép đặt lại khi cần tính lại toàn bộ lịch theo ngày hiện tại. | Có thể nạp mẫu mà vẫn giữ các thao tác đã làm. |
+| 5 | Mốc kết thúc của buổi đang diễn ra sát nửa đêm | Giới hạn giờ kết thúc ở `23:59:59` theo giờ Việt Nam. Tại giây đó, buổi mẫu chuyển sang đã kết thúc. | Ngày bắt đầu và kết thúc của một buổi phải giống nhau. |
 
 ## 15. Tài liệu đối chiếu
 

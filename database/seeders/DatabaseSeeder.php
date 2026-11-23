@@ -11,7 +11,7 @@ class DatabaseSeeder extends Seeder
 
     public function run(): void
     {
-        // Tạo tài khoản mẫu trong môi trường phát triển và kiểm thử.
+        // Dữ liệu và mật khẩu mẫu chỉ dùng trong môi trường phát triển và kiểm thử.
         if (app()->environment('local', 'testing')) {
             $this->call(DemoSeeder::class);
         }

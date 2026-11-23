@@ -1,6 +1,6 @@
 # EventHub — Backend
 
-EventHub là API Laravel cho ứng dụng Flutter Android quản lý sự kiện miễn phí. Mục 12 của [đặc tả backend](prompt-backend.md) chia công việc thành từng giai đoạn. Giai đoạn 1 chuẩn bị cơ sở dữ liệu, thời gian nghiệp vụ, mã trạng thái và cấu trúc phản hồi chung.
+EventHub là API Laravel cho ứng dụng Flutter Android quản lý và đăng ký sự kiện miễn phí. Hợp đồng API chi tiết và quy tắc nghiệp vụ nằm trong [đặc tả backend](prompt-backend.md).
 
 ## Môi trường
 
@@ -9,7 +9,7 @@ EventHub là API Laravel cho ứng dụng Flutter Android quản lý sự kiện
 | Laravel | 12.72.0 |
 | PHP CLI | 8.2.12 |
 | Laravel Sanctum | 4.4.0 |
-| Máy chủ cơ sở dữ liệu | MySQL Community Server 8.0 trở lên, InnoDB |
+| Máy chủ cơ sở dữ liệu | MySQL Community Server 8.0.44 trong môi trường kiểm thử. Yêu cầu MySQL 8.0 trở lên, InnoDB |
 
 Bật các phần mở rộng PHP theo yêu cầu Composer, gồm `pdo_mysql` và `mbstring`. Nếu dùng PHP hoặc Apache từ XAMPP, hãy trỏ kết nối `mysql` của Laravel đến máy chủ MySQL riêng.
 
@@ -29,15 +29,100 @@ Chuẩn bị CSDL `eventhub` trên MySQL với charset `utf8mb4`, collation `utf
 
 ```powershell
 php artisan migrate
-php artisan db:seed
-php artisan serve
+php artisan storage:link
+php artisan serve --host=0.0.0.0 --port=8000
 ```
 
 Nếu CSDL đã được tạo trước khi gộp migration, chạy `php artisan migrate` để cập nhật tại chỗ. Bốn migration gộp giữ tên các file bổ sung trường, nên Laravel bỏ qua những file đã được ghi nhận là đã chạy. Các bản ghi lịch sử của migration tạo bảng khung vẫn có thể nằm trong bảng `migrations`. Muốn hoàn tác cả các migration tạo bảng khung, dùng mã ở commit trước khi gộp.
 
-Seed khung tạo `owner@eventhub.test`, `user1@eventhub.test` và `user2@eventhub.test` (mật khẩu mẫu `password123`) trong môi trường local hoặc testing. Seed giữ các tài khoản đã tồn tại. Dùng `GET /up` để kiểm tra ứng dụng đang chạy.
+Dùng `GET http://localhost:8000/up` để kiểm tra ứng dụng đang chạy. Trong Thunder Client trên cùng máy, bắt đầu từ `http://localhost:8000/api/v1`. Để nạp tài khoản và sự kiện mẫu, làm theo phần [Dữ liệu demo](#dữ-liệu-demo).
 
-## Kiểm thử nền tảng
+### Chuyển từ local lên máy chủ
+
+| Hạng mục | Local | Máy chủ |
+|---|---|---|
+| Ứng dụng | `APP_ENV=local`. Có thể bật `APP_DEBUG=true` | `APP_ENV=production` và `APP_DEBUG=false` |
+| Cơ sở dữ liệu | MySQL 8.0+, CSDL `eventhub` hoặc CSDL dành riêng cho demo | MySQL 8.0+, thông tin kết nối và tài khoản lấy từ `.env` của máy chủ |
+| Máy chủ HTTP | `php artisan serve --host=0.0.0.0 --port=8000` hoặc Apache. Với Apache, trỏ thư mục web vào `public/` | Apache/Nginx chuyển PHP qua PHP-FPM. Trỏ thư mục web vào `public/` và cấp quyền ghi cho `storage/`, `bootstrap/cache/` |
+| `APP_URL` | Dùng `http://localhost:8000` cho Thunder Client trên máy phát triển, `http://10.0.2.2:8000` cho trình giả lập Android hoặc `http://<IP-LAN>:8000` cho điện thoại thật | URL HTTPS thật. Flutter thêm `/api/v1` vào URL này khi cấu hình `baseUrl` |
+| Ảnh công khai | `IMAGE_DISK=public` và `php artisan storage:link` | Dùng cùng cấu hình public disk. Xem cách ánh xạ thư mục bên dưới nếu máy chủ hạn chế tạo liên kết |
+| Cache, phiên và hàng đợi | `CACHE_STORE=file`, `SESSION_DRIVER=file`, `QUEUE_CONNECTION=sync` | Có thể giữ cấu hình local hoặc dùng `database` cho cache và phiên. Dữ liệu chi tiết sự kiện đọc từ MySQL |
+| Dọn token hết hạn | Chạy `php artisan sanctum:prune-expired --hours=24` khi cần hoặc `php artisan schedule:work` | Đặt cron chạy `php artisan schedule:run` mỗi phút trong thư mục backend để kích hoạt lịch dọn hằng ngày |
+
+Sau khi điền `.env` trên máy chủ, thiết lập `APP_KEY` một lần cho bản cài mới. Chạy các lệnh sau từ thư mục backend.
+
+```sh
+composer install --no-dev --optimize-autoloader
+php artisan migrate --force
+php artisan storage:link
+php artisan config:cache
+php artisan route:cache
+```
+
+Sau khi đổi `APP_URL`, chạy lại `php artisan config:cache` nếu đang dùng cache cấu hình. Với Android dùng HTTP trên môi trường dev, cấu hình ứng dụng cho phép cleartext tới địa chỉ backend. Điện thoại thật cần cùng mạng với máy chạy backend và kết nối được tới cổng phục vụ HTTP.
+
+### Ảnh công khai
+
+Khi `IMAGE_DISK=public`, ảnh bìa nằm trong `storage/app/public/events/` và avatar nằm trong `storage/app/public/avatars/`. Lệnh `php artisan storage:link` nối `public/storage` với `storage/app/public`. Nếu máy chủ hạn chế tạo liên kết, cấu hình web server ánh xạ riêng `/storage/` tới `storage/app/public/` và phục vụ đường dẫn này dưới dạng tệp tĩnh.
+
+API trả URL đầy đủ từ `APP_URL` và đường dẫn ảnh, ví dụ `http://10.0.2.2:8000/storage/events/cover.png`. Có thể mở trực tiếp URL của `image_url` hoặc `avatar_url` trên trình duyệt mà không cần Bearer token. Để gán ảnh cho tài khoản hoặc sự kiện, tải ảnh qua API cập nhật tương ứng. Khi trường là `null` hoặc tải ảnh thất bại, Flutter dùng ảnh mặc định.
+
+### Dữ liệu demo
+
+`DemoSeeder` chạy trong môi trường `local` hoặc `testing`. Ba tài khoản mẫu cùng dùng mật khẩu `password123`.
+
+| Tài khoản | Vai trò trong demo |
+|---|---|
+| `owner@eventhub.test` | Chủ các sự kiện mẫu. Dùng để cập nhật lịch, xem người đăng ký, hủy và xóa sự kiện |
+| `user1@eventhub.test` | Người tham gia. Dùng để đăng ký, hủy đăng ký và xem lịch đã đăng ký |
+| `user2@eventhub.test` | Người tham gia thứ hai. Dùng để đối chiếu số chỗ và quyền truy cập |
+
+`php artisan db:seed` bổ sung dữ liệu mẫu vào CSDL đã chạy migration và giữ các tài khoản, sự kiện mẫu còn tồn tại. Muốn lấy lại đủ các trạng thái theo giờ Việt Nam hiện tại, dùng một CSDL demo riêng và chạy ngay trước buổi trình bày.
+
+```powershell
+php artisan migrate:fresh --seed
+```
+
+Lệnh `migrate:fresh` xóa mọi bảng và dữ liệu trong CSDL đích. Hãy xác nhận `DB_DATABASE` đang trỏ tới CSDL dành riêng cho demo trước khi chạy.
+
+| Sự kiện mẫu | Cách kiểm tra |
+|---|---|
+| Hội thảo Công nghệ EventHub | Sự kiện hai buổi còn chỗ. Tài khoản tham gia mở chi tiết để đăng ký, hủy đăng ký hoặc đăng ký lại từng buổi |
+| Thực hành Thiết kế API | Buổi có sức chứa 1 và đã đầy. `user1` thử đăng ký và nhận `409 SCHEDULE_FULL` |
+| Tọa đàm Đang diễn ra | Chi tiết hiển thị buổi `dang_dien_ra` khi kiểm tra trong khoảng giờ đã seed |
+| Gặp gỡ Cộng đồng | Sự kiện đã kết thúc. Dùng bộ lọc `status=da_ket_thuc` để tìm |
+| Chuỗi Chia sẻ Hai ngày | Buổi đầu đã kết thúc, buổi sau còn mở. Chủ thử sửa mô tả hoặc buổi sau |
+| Seminar Đã hủy còn đăng ký | DELETE trả `409 EVENT_HAS_ACTIVE_REGISTRATIONS`. `user1` có thể tự hủy đăng ký trước khi chủ thử xóa lại |
+| Buổi giao lưu Đã hủy | Sự kiện đã hết đăng ký có hiệu lực. Chủ thử DELETE và nhận `200 {"data":null}` |
+
+Ảnh mẫu trong `database/seeders/images/` được chép sang public disk. Mở chi tiết sự kiện hoặc hồ sơ mẫu, lấy URL và kiểm tra tải ảnh trên thiết bị demo. Mục 7 của [checklist demo](PHAM-VI.md#7-checklist-demo) có các bước kiểm tra trước buổi trình bày.
+
+<details>
+<summary>Ảnh mẫu tạo bằng ImageGen và prompt tương ứng</summary>
+
+Hai ảnh bìa được lưu dưới dạng JPG 768 × 432. Avatar của chủ sự kiện mẫu là JPG 256 × 256.
+
+`eventhub-demo-workshop.jpg`
+
+```text
+Use case: photorealistic-natural. Asset type: a landscape mobile event card cover demo photo for a Vietnamese university workshop. A small university technology workshop in a warm bright Vietnamese campus classroom, photographed candidly from mid-room, student attendees from behind and an instructor softly in the background. Laptop screens and whiteboard have no legible content. Warm daylight, natural wood, a few teal accents, clean editorial photography with a strong clear subject grouping at thumbnail size, framing that works cropped to 16:9. No readable text, no logos, no watermark.
+```
+
+`eventhub-demo-community.jpg`
+
+```text
+Use case: photorealistic-natural. Asset type: a landscape mobile event card cover demo photo for a student community meetup. Small welcoming university meetup in Vietnam, candid wide photograph of young adult student volunteers collaborating around a table on an outdoor covered campus terrace, soft green garden in background. Casual, sunlight, vivid but natural muted indigo and green accents, balanced 16:9 landscape composition and clear shapes at thumbnail size. Faces can be candid; avoid posing, readable lettering, logos, watermarks.
+```
+
+`eventhub-demo-owner.jpg`
+
+```text
+Use case: photorealistic-natural. Asset type: a square sample avatar for a fictitious Vietnamese campus event organizer. Friendly Vietnamese young adult woman with a simple dark teal shirt in clean professional head-and-shoulders photograph, gentle smile, face centered with breathing room on all sides for circular crop. Soft natural window illumination, simple warm light neutral background, understated editorial photography. No text, no logos, no watermark.
+```
+
+</details>
+
+## Kiểm thử trên MySQL
 
 Chuẩn bị CSDL MySQL riêng `eventhub_test` và tài khoản có quyền trên CSDL này. Chép mẫu nếu chưa có `.env.testing`, điền thông tin kết nối và tạo khóa ứng dụng kiểm thử nếu chưa có.
 
@@ -60,7 +145,7 @@ php vendor/phpunit/phpunit/phpunit
 php vendor/bin/pint --test
 ```
 
-`phpunit.xml` đặt `DB_DATABASE=eventhub_test`. Các kiểm thử Giai đoạn 1 bao phủ migration và seed, ranh giới giờ Việt Nam và UTC, định dạng ngày giờ, cấu trúc JSON, phân trang và lỗi chung. Các kịch bản N1–N14 dùng khi triển khai các chức năng tương ứng trong đặc tả.
+`phpunit.xml` đặt `DB_DATABASE=eventhub_test`. Bộ kiểm thử gồm lược đồ, hợp đồng API, quyền thao tác, ranh giới giờ Việt Nam và UTC, cùng các ca đồng thời C1–C3. [DemoSeederTest](tests/Feature/DemoSeederTest.php) kiểm tra bảy tình huống mẫu và việc giữ dữ liệu khi seed lại. Các kịch bản N1–N14 nằm trong [mục 11 của đặc tả](prompt-backend.md#11-kịch-bản-nghiệm-thu).
 
 ## Hợp đồng chung
 
@@ -72,7 +157,7 @@ Các API nghiệp vụ dùng tiền tố `/api/v1`. Gửi `Accept: application/j
 {"data":{"id":12}}
 ```
 
-Khi thao tác thành công không có dữ liệu trả về, `data` là `null`.
+Khi thao tác thành công không có dữ liệu trả về, `data` là `null`. ID, sức chứa, số đếm và `version` là số nguyên JSON. Các cờ `can_*` là boolean.
 
 ### Phân trang
 
@@ -164,7 +249,7 @@ Gửi `{"email":"an@example.com","password":"mat-khau-mau"}` tới `POST /login`
 
 ### Ví dụ cập nhật hồ sơ
 
-PATCH JSON với `{"address":null,"remove_avatar":true}` xóa địa chỉ và ảnh. Gửi tên qua `full_name` và địa chỉ qua `address`. Bỏ trường để giữ giá trị hiện tại.
+PATCH JSON với `{"address":null,"remove_avatar":true}` xóa địa chỉ và ảnh. Gửi ít nhất một trường cần thay đổi. `full_name` dài 2–100 ký tự và `address` dài tối đa 255 ký tự. Bỏ trường để giữ giá trị hiện tại. Các trường `email`, `password` và `role` bị từ chối.
 
 Tải ảnh bằng multipart. Ví dụ bằng PowerShell với `curl.exe`:
 
@@ -180,8 +265,7 @@ Thiếu token, token hết hạn hoặc đã thu hồi trả `401/UNAUTHENTICATE
 
 - Bản hiện tại dùng bcrypt. Mật khẩu lúc đăng ký phải có ít nhất 8 ký tự. Đăng ký và đăng nhập đều từ chối mật khẩu dài quá 72 byte UTF-8 hoặc chứa ký tự NUL.
 - `API_RATE_LIMIT_PER_MINUTE` mặc định `60`, tính theo IP cho route công khai và theo ID người dùng cho route yêu cầu token. `LOGIN_MAX_ATTEMPTS` và `LOGIN_DECAY_SECONDS` mặc định `10` và `60`. Dùng `CACHE_STORE=file` cho môi trường demo.
-- Token Sanctum dùng `expires_at` của từng token. Flutter lưu token trong bộ lưu trữ bảo mật. Lệnh `php artisan sanctum:prune-expired --hours=24` được lên lịch hằng ngày. Có thể chạy lệnh này trực tiếp khi demo local.
-- `IMAGE_DISK` mặc định `public`. Với ổ đĩa local, chạy `php artisan storage:link`. Cấu hình `APP_URL` theo địa chỉ truy cập từ thiết bị. Khi chạy cổng 8000 trên máy phát triển, trình giả lập Android dùng `http://10.0.2.2:8000`, còn thiết bị thật dùng địa chỉ LAN của máy. Khi triển khai, dùng URL HTTPS của máy chủ.
+- Token Sanctum được kiểm tra theo `expires_at` của từng token. `SANCTUM_TOKEN_PREFIX` điều chỉnh tiền tố token nếu cần. Flutter lưu token trong bộ lưu trữ bảo mật.
 - Đặt `upload_max_filesize` và `post_max_size` tối thiểu `8M` để Laravel nhận được ảnh vượt nhẹ giới hạn 5 MB và trả lỗi `422` đúng trường. Đặt `display_errors=Off` để cảnh báo của PHP khi nhận body quá lớn không lẫn vào JSON API. Nếu dùng Nginx, cấu hình `client_max_body_size` phù hợp. PHP CLI và Apache có thể dùng tệp `php.ini` khác nhau.
 
 ## Sự kiện và lịch
@@ -200,9 +284,9 @@ Các URL sau dùng tiền tố `/api/v1`. Gửi `Accept: application/json` và `
 
 ### Danh sách và chi tiết
 
-`GET /events` nhận `q`, `status`, `start_date`, `end_date` và `page`. Tìm chuỗi con không phân biệt hoa thường hoặc dấu trong tên, mô tả hoặc địa điểm. Ngày lọc dùng `DD-MM-YYYY` và tính cả hai đầu. Nếu vừa tìm địa điểm vừa lọc ngày, hai điều kiện có thể khớp ở hai buổi khác nhau của cùng sự kiện. Bỏ `status` để xem sự kiện chưa hủy và còn buổi chưa kết thúc. Có thể lọc `mo_dang_ky`, `dong_dang_ky`, `da_ket_thuc` hoặc `da_huy`.
+`GET /events` nhận `q`, `status`, `start_date`, `end_date` và `page`. `q` tối đa 255 ký tự. Tìm chuỗi con không phân biệt hoa thường hoặc dấu trong tên, mô tả hoặc địa điểm. Ngày lọc dùng `DD-MM-YYYY` và tính cả hai đầu. Nếu vừa tìm địa điểm vừa lọc ngày, hai điều kiện có thể khớp ở hai buổi khác nhau của cùng sự kiện. Bỏ `status` để xem sự kiện chưa hủy và còn buổi chưa kết thúc. Có thể lọc `mo_dang_ky`, `dong_dang_ky`, `da_ket_thuc` hoặc `da_huy`.
 
-Ví dụ `GET /api/v1/events?q=hoi%20thao&status=mo_dang_ky&page=1`. Mỗi thẻ có `id`, `title`, `image_url`, `status`, `created_at`, `cancelled_at` và `representative_schedule`. Buổi đại diện có thể nằm ngoài khoảng ngày lọc vì được chọn từ toàn bộ lịch. `GET /me/events?page=1` trả lịch của từng sự kiện và cờ `can_edit`, `can_cancel_event`, `can_delete` ở cấp sự kiện.
+Ví dụ `GET /api/v1/events?q=hoi%20thao&status=mo_dang_ky&page=1`. Mỗi thẻ có `id`, `title`, `image_url`, `status`, `created_at`, `cancelled_at` và `representative_schedule`. Buổi đại diện gồm `id`, `date`, `start_time`, `end_time` và `location`. Việc chọn buổi đại diện dựa trên toàn bộ lịch nên buổi này có thể nằm ngoài khoảng ngày lọc hoặc đã đầy khi buổi khác vẫn còn chỗ. `GET /me/events?page=1` trả lịch và cờ `can_edit`, `can_cancel_event`, `can_delete`. Sự kiện của chủ xếp theo `created_at` giảm dần, rồi ID giảm dần.
 
 Chi tiết trả thêm `description`, `creator`, `version`, `updated_at`, `schedules` và các cờ cấp sự kiện. `creator` có `id`, `full_name`, `email` và `avatar_url`. Email hiển thị cho tài khoản đã đăng nhập để liên hệ. Mỗi buổi có `id`, `date`, `start_time`, `end_time`, `location`, `capacity`, `registered_count`, `remaining_slots`, `status`, `my_registration`, `can_register` và `can_cancel_registration`. Khi có đăng ký, `my_registration` gồm `id`, `schedule_id`, `status`, `registered_at` và `cancelled_at`. `image_url`, `avatar_url`, `cancelled_at` và `my_registration` có thể là `null` khi chưa có giá trị tương ứng.
 
@@ -220,7 +304,9 @@ Ví dụ JSON cho `POST /events`. Thay ngày và giờ mẫu bằng thời đi�
 }
 ```
 
-Sự kiện có 1–30 buổi và mỗi ngày tối đa một buổi. Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày. `version` bắt đầu từ 1. Ví dụ PATCH cập nhật mô tả với `{"version":1,"description":"Chương trình đã cập nhật."}`. Mỗi lần cập nhật thành công trả `version` mới.
+Tiêu đề dài 3–120 ký tự và mô tả tối đa 3.000 ký tự. Sự kiện có từ 1 đến 30 buổi trên các ngày khác nhau. Mỗi buổi cần địa điểm tối đa 200 ký tự và sức chứa nguyên từ 1 đến 1.000. Buổi mới hoặc buổi được sửa phải bắt đầu sau thời điểm gửi yêu cầu theo giờ Việt Nam. Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày.
+
+`version` bắt đầu từ 1. Để cập nhật, lấy `version` từ chi tiết và gửi ít nhất một trường cần sửa trong `title`, `description`, `schedules`, `image`, `remove_image`. Ví dụ PATCH cập nhật mô tả với `{"version":1,"description":"Chương trình đã cập nhật."}`. Mỗi lần cập nhật thành công trả `version` mới.
 
 Nếu gửi `schedules` khi cập nhật, gửi toàn bộ lịch tương lai và lịch đã qua cần giữ. Buổi đang diễn ra hoặc đã kết thúc phải giữ nguyên toàn bộ dữ liệu. Buổi cũ giữ `id`, buổi mới bỏ `id`. Bỏ một buổi khỏi danh sách là yêu cầu xóa buổi. Chủ có thể đổi lịch khi sự kiện chưa hủy và có buổi chưa bắt đầu, kể cả buổi tương lai đã đầy. Buổi còn người đăng ký giữ nguyên ID và các đăng ký khi đổi lịch.
 
@@ -287,3 +373,27 @@ Chủ có thể hủy sự kiện khi còn buổi chưa bắt đầu, kể cả 
 ### Kiểm thử đồng thời
 
 Trên MySQL kiểm thử đã cấu hình, chạy `php vendor/phpunit/phpunit/phpunit --filter EventConcurrencyTest`. C1 kiểm tra hai tài khoản tranh chỗ cuối, C2 kiểm tra hai yêu cầu đăng ký cùng tài khoản, C3 kiểm tra hai form cập nhật cùng `version`. Mỗi ca gửi hai yêu cầu bằng hai tiến trình có kết nối MySQL riêng và kiểm tra dữ liệu cuối trong CSDL.
+
+## Đối chiếu chức năng UC01–UC17
+
+Các đường dẫn bên dưới dùng tiền tố `/api/v1`. Bộ kiểm thử thực thi các yêu cầu qua API Laravel. Lý do chọn các quy tắc về trạng thái, quyền và dữ liệu hiển thị được ghi trong [mục 3.9 của đặc tả](prompt-backend.md#39-quyết-định-nghiệp-vụ-có-chủ-ý).
+
+| ID | API | Kết quả đối chiếu trong kiểm thử |
+|---|---|---|
+| UC01 | `POST /register` | Chuẩn hóa email, tạo hồ sơ và từ chối email trùng. [AuthTest](tests/Feature/AuthTest.php#L16), [ConcurrentRegistrationTest](tests/Feature/ConcurrentRegistrationTest.php#L15) |
+| UC02 | `POST /login` | Token Bearer và hồ sơ khi thông tin đúng, lỗi chung khi nhập sai, hạn 30 ngày. [AuthTest](tests/Feature/AuthTest.php#L76), [kiểm tra hạn token](tests/Feature/AuthTest.php#L88) |
+| UC03 | `POST /logout` | Thu hồi đúng token gửi trong yêu cầu. [AuthTest](tests/Feature/AuthTest.php#L111) |
+| UC04 | `GET /events` | Chọn buổi đại diện, đổi trạng thái đúng mốc thời gian và phân trang. [EventReadTest](tests/Feature/EventReadTest.php#L17) |
+| UC05 | `GET /events?q=…&status=…` | Kết hợp từ khóa, trạng thái và khoảng ngày. Link phân trang giữ bộ lọc. [EventReadTest](tests/Feature/EventReadTest.php#L17), [kiểm tra phân trang](tests/Feature/EventReadTest.php#L161) |
+| UC06 | `GET /events/{event}` | Chi tiết có người tạo, lịch, đăng ký của người xem và các cờ thao tác. [EventReadTest](tests/Feature/EventReadTest.php#L77) |
+| UC07 | `POST /schedules/{schedule}/registration` | Đăng ký hai buổi độc lập. Gửi lặp trả cùng đăng ký. Hai người tranh chỗ cuối chỉ một người thành công. [RegistrationWriteTest](tests/Feature/RegistrationWriteTest.php#L32), [EventConcurrencyTest](tests/Feature/EventConcurrencyTest.php#L72) |
+| UC08 | `PATCH /schedules/{schedule}/registration` | Hủy một buổi giữ đăng ký ở buổi khác. Yêu cầu hủy lặp giữ mốc giờ. [RegistrationWriteTest](tests/Feature/RegistrationWriteTest.php#L32) |
+| UC09 | `GET /me/registrations` | Phân trang theo sự kiện, chỉ hiển thị các buổi còn đăng ký của người gọi. [RegistrationReadTest](tests/Feature/RegistrationReadTest.php#L21) |
+| UC10 | `POST /events` | Tạo nhiều buổi, từ chối ngày trùng và lưu ảnh bìa công khai. [EventWriteTest](tests/Feature/EventWriteTest.php#L34), [RegistrationWriteTest](tests/Feature/RegistrationWriteTest.php#L32) |
+| UC11 | `GET /me/events` | Lịch và cờ thao tác của sự kiện do người dùng tạo. [EventReadTest](tests/Feature/EventReadTest.php#L126) |
+| UC12 | `PATCH /events/{event}` hoặc `POST /events/{event}` | Chặn form cũ, giữ ID buổi có đăng ký khi đổi lịch và khóa buổi đã bắt đầu. [EventWriteTest](tests/Feature/EventWriteTest.php#L122), [RegistrationWriteTest](tests/Feature/RegistrationWriteTest.php#L195) |
+| UC13 | `PATCH /events/{event}` với `status=da_huy` | Hủy sự kiện còn buổi sửa được. Giữ các đăng ký còn hiệu lực và thời điểm hủy khi gửi lặp. [EventLifecycleTest](tests/Feature/EventLifecycleTest.php#L34) |
+| UC14 | `GET /schedules/{schedule}/registrations` | Chỉ chủ xem được thông tin người còn đăng ký. Phân trang sau khi lọc. [RegistrationReadTest](tests/Feature/RegistrationReadTest.php#L124) |
+| UC15 | `GET /me` | Token hợp lệ trả hồ sơ của tài khoản hiện tại. [ProfileTest](tests/Feature/ProfileTest.php#L27) |
+| UC16 | `PATCH /me` hoặc `POST /me` | Cập nhật từng phần, giữ/thay/xóa avatar và từ chối trường được bảo vệ. [ProfileTest](tests/Feature/ProfileTest.php#L37) |
+| UC17 | `DELETE /events/{event}` | Chỉ xóa sau khi hủy sự kiện và hết đăng ký còn hiệu lực. Dọn ảnh bìa và trả 404 khi xóa lặp. [EventLifecycleTest](tests/Feature/EventLifecycleTest.php#L98) |

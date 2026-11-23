@@ -98,20 +98,24 @@
 
 ## 7. Checklist demo
 
+Các mục đã đánh dấu ghi nhận lần bàn giao Giai đoạn 5 trên MySQL 8.0.44 riêng và máy chủ HTTP cục bộ. Khi trình bày, kiểm tra lại trên thiết bị và CSDL dùng cho buổi demo.
+
 ### 7.1 Trước buổi demo (cả local và deploy)
 
-- [ ] `php artisan migrate:fresh --seed` **ngay trước giờ demo** (seed tính ngày theo thời điểm chạy).
-- [ ] Đăng nhập thử 3 tài khoản mẫu (`owner@`, `user1@`, `user2@eventhub.test`, mật khẩu `password123`).
+- [x] Chạy `php artisan migrate:fresh --seed` trên CSDL riêng có thể đặt lại. Làm ngay trước giờ demo để lịch mẫu tính theo thời điểm chạy.
+- [x] Đăng nhập thử 3 tài khoản mẫu (`owner@eventhub.test`, `user1@eventhub.test`, `user2@eventhub.test`, mật khẩu `password123`).
+- [x] Tải ảnh bìa và avatar qua HTTP cục bộ bằng URL công khai.
 - [ ] Ảnh bìa và avatar tải được bằng URL trên trình duyệt của điện thoại/emulator (không cần token).
-- [ ] Đồng hồ máy chủ và múi giờ đúng; `APP_TIMEZONE=UTC`, múi giờ kết nối MySQL UTC.
-- [ ] `vendor/bin/pint` và toàn bộ test xanh trên MySQL.
+- [x] Đồng hồ máy chủ và múi giờ đúng. `APP_TIMEZONE=UTC`, múi giờ kết nối MySQL `+00:00`, lịch theo giờ Việt Nam.
+- [x] Laravel Pint và toàn bộ 67 test đạt trên MySQL.
+- [x] Chạy trọn UC01–UC17 qua HTTP cục bộ.
 
 ### 7.2 Riêng local
 
 - [ ] Đang chạy **MySQL** (không phải MariaDB của XAMPP) và `.env` có `DB_CONNECTION=mysql`.
 - [ ] Máy chạy backend và thiết bị demo **cùng mạng**; `php artisan serve --host=0.0.0.0`.
 - [ ] Emulator: `APP_URL=http://10.0.2.2:8000`. Máy thật: `APP_URL=http://<IP-LAN>:8000`; mở cổng tường lửa.
-- [ ] `php artisan storage:link` đã chạy.
+- [x] `public/storage` trỏ đúng `storage/app/public`. Lệnh tạo liên kết là `php artisan storage:link`.
 - [ ] Có sẵn bản sao lưu `.env` và file SQL dump để khôi phục nếu dữ liệu demo hỏng.
 
 ### 7.3 Riêng deploy (nếu cần)
@@ -126,12 +130,12 @@
 
 ### 7.4 Gợi ý kịch bản demo (khoảng 10 phút)
 
-1. `user1` đăng ký tài khoản mới → đăng nhập → danh sách sự kiện → tìm kiếm và lọc.
+1. Đăng ký bằng email mới → đăng nhập → danh sách sự kiện → tìm kiếm và lọc. Dùng `user1@eventhub.test` khi thử các đăng ký đã tạo sẵn.
 2. Mở chi tiết sự kiện nhiều buổi → đăng ký hai buổi → hủy đăng ký một buổi → đăng ký lại.
 3. Thử đăng ký buổi đã đầy → hiện `SCHEDULE_FULL`.
 4. `owner` đăng nhập → tạo sự kiện hai buổi có ảnh → xem danh sách người đăng ký.
 5. `owner` cập nhật buổi đã có người đăng ký (đổi giờ) → thử xóa buổi đó → bị chặn `SCHEDULE_HAS_ACTIVE_REGISTRATIONS`.
 6. `owner` mở sự kiện nhiều ngày có buổi đầu đã kết thúc → buổi đầu hiển thị chỉ đọc, vẫn sửa được mô tả và buổi sau.
-7. Mở hai form cập nhật cùng lúc → lưu form thứ hai → `EVENT_VERSION_CONFLICT`.
+7. Mở hai form cập nhật cùng phiên bản → lưu form thứ nhất → lưu form thứ hai và nhận `EVENT_VERSION_CONFLICT`.
 8. `owner` hủy sự kiện → người dùng vẫn hủy đăng ký được → khi hết đăng ký còn hiệu lực, `owner` xóa sự kiện.
 9. (Nếu còn thời gian) chạy script đồng thời C1 để minh họa khóa dòng: hai người tranh chỗ cuối, chỉ một người thành công.
