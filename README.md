@@ -33,7 +33,7 @@ php artisan storage:link
 php artisan serve --host=0.0.0.0 --port=8000
 ```
 
-Nếu CSDL đã được tạo trước khi gộp migration, chạy `php artisan migrate` để cập nhật tại chỗ. Bốn migration gộp giữ tên các file bổ sung trường, nên Laravel bỏ qua những file đã được ghi nhận là đã chạy. Các bản ghi lịch sử của migration tạo bảng khung vẫn có thể nằm trong bảng `migrations`. Muốn hoàn tác cả các migration tạo bảng khung, dùng mã ở commit trước khi gộp.
+Mỗi bảng có một migration `create_*` riêng (`users`, `events`, `schedules`, `registrations`). Nếu CSDL dev được tạo bằng các migration `add_eventhub_fields_*` cũ, bảng `migrations` vẫn ghi tên file cũ, nên `php artisan migrate` sẽ báo bảng đã tồn tại. Chạy `php artisan migrate:fresh --seed` thay thế. Lệnh này xóa toàn bộ dữ liệu của CSDL đích, vì vậy chỉ dùng trên CSDL dev hoặc demo.
 
 Dùng `GET http://localhost:8000/up` để kiểm tra ứng dụng đang chạy. Trong Thunder Client trên cùng máy, bắt đầu từ `http://localhost:8000/api/v1`. Để nạp tài khoản và sự kiện mẫu, làm theo phần [Dữ liệu demo](#dữ-liệu-demo).
 
