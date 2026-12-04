@@ -19,7 +19,11 @@ class ScheduleService
 {
     private const FIELDS = ['date', 'start_time', 'end_time', 'location', 'google_place_id', 'capacity'];
 
-    public function __construct(private readonly BusinessClock $clock, private readonly EventState $state) {}
+    public function __construct(
+        private readonly BusinessClock $clock,
+        private readonly EventState $state,
+        private readonly NotificationService $notifications,
+    ) {}
 
     public function registeredCounts(Collection $schedules): Collection
     {
@@ -110,12 +114,17 @@ class ScheduleService
             $event->schedules()->whereKey($removed)->delete();
         }
 
+        // Lấy lịch gốc trước khi đổi sang ngày tạm để nội dung thông báo không lẫn ngày trung gian.
+        $before = $existing->map(fn (Schedule $schedule) => $schedule->only(self::FIELDS));
         $this->moveChangedDatesAside($existing, $submitted, $byId);
 
         // Cập nhật bản ghi hiện có để giữ ID buổi và các đăng ký liên quan.
         foreach ($byId as $id => $entry) {
             if (! in_array($id, $lockedIds, true)) {
                 $this->save($existing[$id], Arr::only($entry, self::FIELDS));
+                if ((int) $registeredCounts->get($id, 0) > 0) {
+                    $this->notifications->scheduleUpdated($event, $existing[$id], $before[$id], $now);
+                }
             }
         }
         $this->add($event, array_filter($submitted, fn (array $entry): bool => ! isset($entry['id'])));

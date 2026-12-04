@@ -387,7 +387,26 @@ Chủ có thể hủy sự kiện khi còn buổi chưa bắt đầu, kể cả 
 
 Trên MySQL kiểm thử đã cấu hình, chạy `php vendor/phpunit/phpunit/phpunit --filter EventConcurrencyTest`. C1 kiểm tra hai tài khoản tranh chỗ cuối, C2 kiểm tra hai yêu cầu đăng ký cùng tài khoản, C3 kiểm tra hai form cập nhật cùng `version`. Mỗi ca gửi hai yêu cầu bằng hai tiến trình có kết nối MySQL riêng và kiểm tra dữ liệu cuối trong CSDL.
 
-## Đối chiếu chức năng UC01–UC17
+## Thông báo trong app
+
+Chạy `php artisan migrate` để tạo bảng `notifications`. API dùng Bearer token và phục vụ người nhận đang đăng nhập.
+
+| API | Dữ liệu trả về |
+|---|---|
+| `GET /api/v1/notifications?page=1` | Danh sách phân trang từ mới đến cũ. |
+| `GET /api/v1/notifications/unread-count` | `data.unread_count` là số thông báo có `read_at: null`. |
+| `PATCH /api/v1/notifications/{id}/read` | Body rỗng. Trả dòng thông báo với `read_at` của lần đầu đọc. Mã người khác gửi lên trả `404`. |
+| `PATCH /api/v1/notifications/read-all` | Body rỗng. Trả `data.unread_count` sau khi đánh dấu những dòng chưa đọc của tài khoản. |
+
+Mỗi dòng có `id`, `type`, `message`, `schedule_id`, `event_id`, `created_at`, `read_at`. `event_id` suy ra từ buổi nếu buổi còn tồn tại. Thời điểm trả theo giờ Việt Nam với định dạng `DD-MM-YYYY HH:mm:ss`.
+
+- `schedule_registered` báo cho chủ khi một đăng ký được tạo hoặc được kích hoạt lại.
+- `event_cancelled` báo một lần cho mỗi người đang còn đăng ký sự kiện.
+- `schedule_updated` báo cho người còn đăng ký buổi có thay đổi về lịch hoặc địa điểm. Một lần sửa nhiều trường cho cùng buổi tạo một thông báo cho mỗi người nhận.
+
+Xóa buổi đặt `schedule_id` về `null` và giữ lại nội dung. Có thể thử bằng hai tài khoản: khách đăng ký hai buổi, chủ sửa một buổi rồi hủy sự kiện. Sau khi khách hủy các đăng ký và chủ xóa sự kiện, khách vẫn đọc được thông báo cũ.
+
+## Đối chiếu chức năng UC01–UC18
 
 Các đường dẫn bên dưới dùng tiền tố `/api/v1`. Bộ kiểm thử thực thi các yêu cầu qua API Laravel. Lý do chọn các quy tắc về trạng thái, quyền và dữ liệu hiển thị được ghi trong [mục 3.9 của đặc tả](prompt-backend.md#39-quyết-định-nghiệp-vụ-có-chủ-ý).
 
@@ -410,3 +429,4 @@ Các đường dẫn bên dưới dùng tiền tố `/api/v1`. Bộ kiểm thử
 | UC15 | `GET /me` | Token hợp lệ trả hồ sơ của tài khoản hiện tại. [ProfileTest](tests/Feature/ProfileTest.php#L27) |
 | UC16 | `PATCH /me` hoặc `POST /me` | Cập nhật từng phần, giữ/thay/xóa avatar và từ chối trường được bảo vệ. [ProfileTest](tests/Feature/ProfileTest.php#L37) |
 | UC17 | `DELETE /events/{event}` | Chỉ xóa sau khi hủy sự kiện và hết đăng ký còn hiệu lực. Dọn ảnh bìa và trả 404 khi xóa lặp. [EventLifecycleTest](tests/Feature/EventLifecycleTest.php#L98) |
+| UC18 | `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/{id}/read`, `PATCH /notifications/read-all` | Xem và đánh dấu thông báo của người nhận. Kiểm tra thông báo phát sinh từ đăng ký, sửa lịch và hủy sự kiện. |

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\EventController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PlaceAutocompleteController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\RegistrationController;
@@ -32,5 +33,11 @@ Route::prefix('v1')->middleware('throttle:eventhub')->group(function (): void {
         Route::post('/schedules/{schedule}/registration', [RegistrationController::class, 'store'])->whereNumber('schedule');
         Route::patch('/schedules/{schedule}/registration', [RegistrationController::class, 'cancel'])->whereNumber('schedule');
         Route::get('/schedules/{schedule}/registrations', [RegistrationController::class, 'participants'])->whereNumber('schedule');
+
+        // Hộp thông báo và thao tác đánh dấu đã đọc thuộc về tài khoản đang đăng nhập.
+        Route::get('/notifications', [NotificationController::class, 'index']);
+        Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
+        Route::patch('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+        Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead'])->whereNumber('id');
     });
 });

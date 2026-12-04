@@ -28,6 +28,7 @@ Mục tiêu thực tế: **demo ổn định trên máy local**, đồng thời 
 - Nếu thay đổi ảnh hưởng quy tắc xử lý, sửa ở **mục 3 (Ma trận)** trước, các mục khác chỉ tham chiếu.
 - Khi triển khai Flutter, áp dụng tương tự cho `mobile/prompt-mobile.md`. Thay đổi ảnh hưởng cả hai dự án thì cập nhật cả hai file (nếu cả hai đã tồn tại).
 - Với Google Places, giữ khóa ở backend và kiểm thử bằng phản hồi HTTP giả lập. Đối chiếu việc lưu mã địa điểm và quy tắc buổi bị khóa với mục 3.10 của đặc tả backend.
+- Với thông báo, đối chiếu người nhận, lần gửi và transaction với mục 3.11. Bổ sung kiểm thử giữ lịch sử sau khi xóa buổi và truy cập theo tài khoản.
 - Mỗi giai đoạn bổ sung vào `README.md` phần hợp đồng của nhóm route vừa làm (payload, nullable, mã lỗi, ví dụ JSON/multipart).
 
 ## 5. Quy ước code
@@ -65,7 +66,7 @@ Mục tiêu thực tế: **demo ổn định trên máy local**, đồng thời 
 
 1. **Mục tiêu** — mốc kỹ thuật của giai đoạn.
 2. **Đã thực hiện** — file, nghiệp vụ, thay đổi tài liệu và lý do (nếu có).
-3. **Kết quả kiểm tra** — gắn nhãn `[Đã viết code]`, `[Đã kiểm tra cú pháp]` hoặc `[Đã chạy migration/test thực tế]`; liệt kê lệnh và kết quả. Ghi kịch bản nghiệm thu (N1–N14) đã xanh.
+3. **Kết quả kiểm tra** — gắn nhãn `[Đã viết code]`, `[Đã kiểm tra cú pháp]` hoặc `[Đã chạy migration/test thực tế]`; liệt kê lệnh và kết quả. Ghi kịch bản nghiệm thu liên quan đã xanh.
 4. **Vấn đề và rủi ro còn tồn tại** — phụ thuộc, trường hợp biên, việc cần kiểm tra thủ công.
 5. **Đề xuất commit** — Conventional Commits.
 6. **Trạng thái** — `CHỜ XÁC NHẬN OK ĐỂ SANG GIAI ĐOẠN TIẾP THEO`.

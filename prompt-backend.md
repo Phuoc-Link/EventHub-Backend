@@ -48,6 +48,7 @@ Chi tiết xử lý xung đột, thứ tự kiểm tra và mã lỗi nằm ở *
 | UC15 | Xem hồ sơ | Họ tên, email, ảnh đại diện, địa chỉ của tài khoản hiện tại. |
 | UC16 | Cập nhật hồ sơ | `full_name` 2–100 ký tự, `address` tùy chọn ≤255 ký tự (`null` để xóa), avatar giữ/thay/xóa. Từ chối email, mật khẩu, role. |
 | UC17 | Xóa sự kiện đã hủy | Theo bảng 3.5. Flutter xác nhận hủy và xóa bằng hai thao tác riêng. |
+| UC18 | Thông báo trong app | Xem thông báo của mình, đếm chưa đọc và đánh dấu đã đọc. Nguồn thông báo và quy tắc lưu theo mục 3.11. |
 
 Flutter dùng chung thẻ sự kiện cho các danh sách; dùng ảnh mặc định khi URL là `null` hoặc tải ảnh lỗi. Sau thao tác ghi, dùng phản hồi và tải lại các màn liên quan.
 
@@ -180,6 +181,18 @@ DELETE lặp sau khi đã xóa: `404 NOT_FOUND`.
 - Tài khoản đã đăng nhập có thể hỏi gợi ý qua API EventHub. Điểm gợi ý thuộc từng buổi. Lưu mã địa điểm Google cùng `location` trong transaction của sự kiện. Danh sách gợi ý chỉ dùng khi tìm và chọn, dữ liệu lưu của sự kiện gồm mã Google và nội dung chủ sự kiện tự nhập.
 - Tách yêu cầu tìm địa điểm khỏi luồng ghi sự kiện. Backend cho phép lưu thủ công khi Google chưa cấu hình hoặc đang lỗi.
 
+### 3.11 Thông báo trong app
+
+| Thao tác thành công | Người nhận và nội dung | Mã loại |
+|---|---|---|
+| Tạo đăng ký mới hoặc kích hoạt lại đăng ký đã hủy | Chủ sự kiện nhận một dòng cho buổi đó. Nội dung ghi tên người đăng ký, tên sự kiện và ngày của buổi. Gửi lại yêu cầu chỉ để lấy đăng ký còn hiệu lực thì giữ nguyên lịch sử thông báo. | `schedule_registered` |
+| Hủy sự kiện lần đầu | Mỗi tài khoản còn đăng ký ít nhất một buổi nhận đúng một dòng. Giữ nội dung tên sự kiện và để trống `schedule_id`. Hủy sự kiện đã hủy sẵn giữ nguyên lịch sử thông báo. | `event_cancelled` |
+| Đổi lịch hoặc địa điểm của buổi hiện có | Mỗi người còn đăng ký buổi bị sửa nhận một dòng cho buổi đó. So sánh ngày, giờ bắt đầu, giờ kết thúc, địa điểm và điểm chỉ đường Google. Gộp các trường đổi của cùng buổi vào một dòng. | `schedule_updated` |
+
+- Tạo thông báo trong chính transaction ghi đăng ký, hủy hoặc cập nhật, sau khi các kiểm tra nghiệp vụ thành công. Người nhận được xác định theo đăng ký còn hiệu lực dưới khóa đã có. Nếu transaction rollback, thông báo cũng rollback.
+- Nội dung `message` là bản chụp lúc ghi. Khi xóa buổi, MySQL đặt `schedule_id` của thông báo về `null`. Người nhận vẫn đọc được nội dung. `event_id` trả trên API là mã suy ra từ buổi còn tồn tại, không phải cột lưu trong bảng thông báo.
+- Mỗi người chỉ đọc và đánh dấu thông báo của mình. `read_at` ghi tại lần đọc đầu tiên và được giữ khi gửi lại yêu cầu.
+
 ## 4. Trạng thái và thời gian
 
 - Múi giờ nghiệp vụ `Asia/Ho_Chi_Minh`. Lịch lưu bằng `DATE` và `TIME` theo giờ Việt Nam. Timestamp hệ thống (`registered_at`, `cancelled_at`, `created_at`, `updated_at`, `expires_at` của token) lưu **UTC**; đặt múi giờ kết nối MySQL là UTC (`timezone => '+00:00'` trong cấu hình kết nối).
@@ -202,9 +215,10 @@ DELETE lặp sau khi đã xóa: `404 NOT_FOUND`.
 | `events` | `id` PK, `creator_id` FK → `users.id`, `title`, `description`, `image_url` nullable, `cancelled_at` nullable (thời điểm **hủy sự kiện**), `version` nguyên dương mặc định 1, timestamps. |
 | `schedules` | `id` PK, `event_id` FK → `events.id`, `date`, `start_time`, `end_time`, `location`, `google_place_id` (`VARCHAR(512)`, nullable), `capacity`, timestamps, `UNIQUE(event_id, date)`. |
 | `registrations` | `id` PK, `user_id` FK → `users.id`, `schedule_id` FK → `schedules.id`, `registered_at`, `cancelled_at` nullable (thời điểm **hủy đăng ký**), timestamps, `UNIQUE(user_id, schedule_id)`. |
+| `notifications` | `id` PK, `recipient_id` FK bắt buộc → `users.id`, `schedule_id` FK nullable → `schedules.id` (`ON DELETE SET NULL`), `type`, `message`, `created_at`, `read_at` nullable. |
 | `personal_access_tokens` | Do Sanctum quản lý. |
 
-- FK dùng `ON DELETE RESTRICT`. Service xóa theo thứ tự: đăng ký đã hủy → buổi → sự kiện.
+- Khi xóa sự kiện, các FK của lịch và đăng ký dùng `ON DELETE RESTRICT`. Service xóa theo thứ tự: đăng ký đã hủy → buổi → sự kiện. Thông báo tham chiếu buổi tuân theo mục 3.11.
 - Chỉ mục: `(schedule_id, cancelled_at)` cho đếm đăng ký; `registrations(user_id, cancelled_at)` cho danh sách cá nhân; `events(creator_id, created_at)`; thêm theo truy vấn thực tế.
 - Đếm theo nhóm khi đọc nhiều buổi để tránh N+1 (eager loading + `withCount`/truy vấn nhóm).
 - Kết nối dùng `DB_CONNECTION=mysql`, `charset=utf8mb4`, `collation=utf8mb4_unicode_ci` (đặt rõ trong `.env`), bật strict mode.
@@ -254,9 +268,14 @@ Tiền tố `/api/v1`. Client gửi `Accept: application/json`. Chỉ `POST /reg
 | `POST /schedules/{schedule}/registration` | Body rỗng | `201` hoặc `200`, đăng ký |
 | `PATCH /schedules/{schedule}/registration` | **Hủy đăng ký:** PATCH JSON đúng `{"status":"da_huy_dang_ky"}` | `200`, đăng ký |
 | `GET /schedules/{schedule}/registrations` | `page` | `200`, danh sách người đăng ký; `meta.total` = tổng số đăng ký còn hiệu lực của buổi |
+| `GET /notifications` | `page` | `200`, thông báo của tài khoản hiện tại, mới nhất trước |
+| `GET /notifications/unread-count` | — | `200`, `{unread_count}` |
+| `PATCH /notifications/{id}/read` | Body rỗng | `200`, thông báo đã đọc. Trả `404` nếu mã không thuộc tài khoản hoặc không tồn tại. |
+| `PATCH /notifications/read-all` | Body rỗng | `200`, `{unread_count}` sau thao tác |
 
 ### 6.1 Kiểm tra dữ liệu và phản hồi
 
+- **Thông báo** gồm `id`, `type`, `message`, `schedule_id`, `event_id`, `created_at`, `read_at`. Hai ID liên quan và `read_at` có thể `null`. `event_id` lấy từ buổi hiện còn. Danh sách dùng cùng envelope phân trang, xếp `created_at` giảm dần rồi `id` giảm dần.
 - Payload ghi và từng buổi chỉ nhận **trường được phép**; trường lạ (gồm `role`, `creator_id`, `user_id`, `cancelled_at`) trả `422`.
 - **Hủy sự kiện** chỉ nhận đúng một trường `status = da_huy`. **Hủy đăng ký** chỉ nhận đúng một trường `status = da_huy_dang_ky`. Trả `422 VALIDATION_FAILED` khi: thiếu/sai `status`, gửi **giá trị của loại kia** (ví dụ `da_huy_dang_ky` gửi tới `/events/{event}`), thêm trường thừa, hoặc gửi `status` trong request **multipart** (kể cả có `_method=PATCH`). PATCH JSON tới `/events/{event}` có `status` thì xử lý theo 3.4.
 - Cập nhật hồ sơ nhận ít nhất một trong `full_name`, `address`, `avatar`, `remove_avatar`. Trường bỏ qua giữ nguyên. Chỉ dùng `_method=PATCH` để chuyển phương thức trong POST multipart.
@@ -390,6 +409,8 @@ Kịch bản đồng thời và kiểm thử UNIQUE/rollback đặc thù phải 
 
 N15. Gợi ý địa điểm Google đã được duyệt. Kiểm tra yêu cầu chưa đăng nhập, từ khóa sai, kết quả rỗng, Google lỗi và thiếu khóa. Kiểm tra lưu mã theo buổi bằng JSON và multipart, giữ mã từ client cũ, xóa liên kết và từ chối đổi mã của buổi chỉ đọc.
 
+N16. Thông báo trong app. Kiểm tra đăng ký lặp, đăng ký lại, hủy lặp, người nhận đã đăng ký nhiều buổi, sửa một buổi với nhiều trường, giữ lịch sử sau khi xóa buổi, phân trang, giới hạn truy cập và thời điểm đọc.
+
 ## 12. Giai đoạn triển khai
 
 | GĐ | Công việc | Sản phẩm bàn giao và điều kiện nghiệm thu |
@@ -420,6 +441,7 @@ README tiếng Việt, gồm: phiên bản thực tế (Laravel/PHP/MySQL); lệ
 | 5 | Chạy lại seed sau khi đã thao tác với dữ liệu mẫu | Nhận diện tài khoản theo email và sự kiện theo chủ cùng tiêu đề mẫu. Giữ hồ sơ, lịch và đăng ký đã có. Dùng CSDL demo mới hoặc được phép đặt lại khi cần tính lại toàn bộ lịch theo ngày hiện tại. | Có thể nạp mẫu mà vẫn giữ các thao tác đã làm. |
 | 5 | Mốc kết thúc của buổi đang diễn ra sát nửa đêm | Giới hạn giờ kết thúc ở `23:59:59` theo giờ Việt Nam. Tại giây đó, buổi mẫu chuyển sang đã kết thúc. | Ngày bắt đầu và kết thúc của một buổi phải giống nhau. |
 | Google Maps | Chọn dữ liệu cần giữ trong MySQL | Lưu địa điểm do chủ nhập và mã Google theo từng buổi. Laravel cung cấp gợi ý qua API yêu cầu đăng nhập. | Giữ thông tin phòng và cổng vào, đồng thời mở chỉ đường tới địa điểm đã chọn. |
+| Thông báo | Giữ lịch sử sau khi xóa buổi | Lưu nội dung ngay lúc gửi và dùng `ON DELETE SET NULL` cho mã buổi. | Người nhận vẫn đọc được nội dung và app xác định được khi nào còn đích để mở. |
 
 ## 15. Tài liệu đối chiếu
 

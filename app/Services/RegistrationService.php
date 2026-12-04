@@ -16,7 +16,10 @@ use RuntimeException;
 
 class RegistrationService
 {
-    public function __construct(private readonly BusinessClock $clock) {}
+    public function __construct(
+        private readonly BusinessClock $clock,
+        private readonly NotificationService $notifications,
+    ) {}
 
     /**
      * @return array{registration: Registration, created: bool}
@@ -47,6 +50,7 @@ class RegistrationService
             $created = $registration === null;
             $registration ??= $schedule->registrations()->make(['user_id' => $actor->getKey()]);
             $this->save($registration, ['registered_at' => $now->utc(), 'cancelled_at' => null]);
+            $this->notifications->scheduleRegistered($event, $schedule, $actor, $now);
 
             return ['registration' => $registration, 'created' => $created];
         });

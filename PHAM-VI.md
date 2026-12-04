@@ -22,6 +22,7 @@
 | Upload ảnh JPG/PNG/WebP ≤ 5 MB, URL công khai | Cần cho demo có ảnh. |
 | Token Sanctum 30 ngày, đăng xuất thu hồi token, giới hạn đăng nhập | Bảo mật cơ bản. |
 | Tìm địa điểm Google theo từng buổi trong UC10 và UC12, chỉ đường trong UC06 | Tích hợp đã duyệt. `location` do chủ nhập và mã Google tùy chọn. Demo nhập địa điểm thủ công vẫn dùng được khi thiếu cấu hình Google. |
+| UC18 — Thông báo trong app | Chuông chưa đọc và lịch sử đăng ký, hủy sự kiện, đổi lịch hoặc địa điểm. Thông báo hủy chỉ hiển thị nội dung. |
 
 ## 2. Rút gọn (làm đơn giản hơn)
 
@@ -51,6 +52,7 @@
 5. Đo hiệu năng cache lạnh/ấm.
 6. Logic role `admin`, xác minh email, đổi mật khẩu, quên mật khẩu.
 7. Bản đồ nhúng, thả ghim và quy đổi tọa độ thành địa chỉ.
+8. Thông báo đẩy khi app đã đóng.
 
 ## 4. Bỏ hẳn
 

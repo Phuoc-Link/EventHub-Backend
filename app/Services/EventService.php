@@ -29,6 +29,7 @@ class EventService
         private readonly BusinessClock $clock,
         private readonly EventState $state,
         private readonly ScheduleService $schedules,
+        private readonly NotificationService $notifications,
     ) {}
 
     public function create(User $actor, array $data): Event
@@ -90,15 +91,15 @@ class EventService
                     throw new HttpResponseException(ApiResponse::error('EVENT_LOCKED', 'Sự kiện không còn buổi nào để cập nhật.', 409));
                 }
 
-                // Khi có schedules, danh sách gửi lên là toàn bộ lịch mới. Bỏ trường này thì giữ lịch cũ.
-                if (isset($data['schedules'])) {
-                    $this->schedules->replace($event, $existing, $data['schedules'], $statuses, $registeredCounts, $now);
-                }
-
                 $oldImage = $event->image_url;
                 $event->forceFill(Arr::only($data, ['title', 'description']));
                 if ($imagePath !== null || ($data['remove_image'] ?? false)) {
                     $event->image_url = $imagePath;
+                }
+
+                // Khi có schedules, danh sách gửi lên là toàn bộ lịch mới. Bỏ trường này thì giữ lịch cũ.
+                if (isset($data['schedules'])) {
+                    $this->schedules->replace($event, $existing, $data['schedules'], $statuses, $registeredCounts, $now);
                 }
 
                 // Mỗi lần cập nhật thành công tăng phiên bản đúng một lần, kể cả khi chỉ thay ảnh.
@@ -137,6 +138,7 @@ class EventService
             $event->cancelled_at = $now->utc();
             $event->version++;
             $this->save($event);
+            $this->notifications->eventCancelled($event, $schedules->keys(), $now);
 
             return $now;
         }, 3);
