@@ -39,6 +39,7 @@ class ScheduleResource extends JsonResource
             'start_time' => $this->start_time,
             'end_time' => $this->end_time,
             'location' => $this->location,
+            'google_place_id' => $this->google_place_id,
             'capacity' => $this->capacity,
             'registered_count' => $registeredCount,
             'remaining_slots' => $this->capacity - $registeredCount,

@@ -27,6 +27,7 @@ Mục tiêu thực tế: **demo ổn định trên máy local**, đồng thời 
 - `prompt-backend.md` là tài liệu yêu cầu sống. Nếu trong lúc code phải thay đổi nghiệp vụ, dữ liệu, API hay cách xử lý, **cập nhật đúng mục tương ứng trong cùng giai đoạn** và nêu lý do trong báo cáo.
 - Nếu thay đổi ảnh hưởng quy tắc xử lý, sửa ở **mục 3 (Ma trận)** trước, các mục khác chỉ tham chiếu.
 - Khi triển khai Flutter, áp dụng tương tự cho `mobile/prompt-mobile.md`. Thay đổi ảnh hưởng cả hai dự án thì cập nhật cả hai file (nếu cả hai đã tồn tại).
+- Với Google Places, giữ khóa ở backend và kiểm thử bằng phản hồi HTTP giả lập. Đối chiếu việc lưu mã địa điểm và quy tắc buổi bị khóa với mục 3.10 của đặc tả backend.
 - Mỗi giai đoạn bổ sung vào `README.md` phần hợp đồng của nhóm route vừa làm (payload, nullable, mã lỗi, ví dụ JSON/multipart).
 
 ## 5. Quy ước code

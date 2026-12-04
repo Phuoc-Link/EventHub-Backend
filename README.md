@@ -327,6 +327,19 @@ Có thể gửi POST trực tiếp bằng cách bỏ `_method=PATCH`. Bỏ file 
 | `422` | Giá trị hoặc payload không hợp lệ. Lỗi buổi có khóa như `errors["schedules.0.date"]` hoặc `errors["schedules.0.id"]`. |
 | `413` | Cả body vượt giới hạn nhận. |
 
+### Google Maps cho địa điểm từng buổi
+
+Chạy `php artisan migrate` để thêm cột `schedules.google_place_id`. Điền `GOOGLE_PLACES_API_KEY` trong môi trường Laravel để bật gợi ý. Trên Google Cloud, bật Places API (New) và cấu hình thanh toán, giới hạn khóa và theo dõi số lượt gọi. Khi dùng cache cấu hình, xây lại cache sau khi thay đổi biến môi trường. [Thiết lập Google Places](https://developers.google.com/maps/documentation/places/web-service/usage-and-billing)
+
+| API | Dữ liệu |
+|---|---|
+| `POST /api/v1/places/autocomplete` | Bearer token và JSON `{"query":"Nhà văn hóa"}`. `200` trả `data` là danh sách tối đa 5 mục `place_id`, `main_text`, `secondary_text`. Gợi ý rỗng trả `data: []`. `422` cho từ khóa sai, `429` khi quá giới hạn, `503 PLACES_UNAVAILABLE` khi chưa cấu hình hoặc Google gặp lỗi. |
+| Tạo và cập nhật sự kiện | Trong mỗi phần tử của `schedules`, `location` vẫn bắt buộc và do chủ nhập. Gửi `google_place_id` để liên kết hoặc `null` để gỡ. Áp dụng cho cả JSON và `schedules` dạng JSON trong multipart. |
+
+Client cũ bỏ qua `google_place_id` giữ mã khi `location` giữ nguyên, hoặc bỏ mã khi thay địa điểm. Lịch đã bắt đầu hoặc kết thúc vẫn phải giữ nguyên cả địa điểm và mã. `schedules[]` trong các phản hồi đầy đủ trả mã dạng chuỗi hoặc `null`.
+
+Chỉ lưu mã địa điểm Google và phần địa chỉ do chủ nhập. Công bố điều khoản sử dụng và chính sách quyền riêng tư của EventHub khi cung cấp tính năng Places cho người dùng. [Chính sách hiển thị và lưu dữ liệu Google Places](https://developers.google.com/maps/documentation/places/web-service/policies)
+
 ## Đăng ký buổi, hủy đăng ký và quản lý sự kiện đã hủy
 
 Trong Thunder Client, dùng `Authorization: Bearer <token>` của từng tài khoản và `Accept: application/json`. Lấy `event` và `schedule` từ `data.id` và `data.schedules[].id` của API chi tiết. Với PATCH, chọn **Body → JSON**.

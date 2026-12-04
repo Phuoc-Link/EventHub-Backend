@@ -5,6 +5,7 @@ namespace App\Http\Requests\V1\Events;
 use App\Support\BusinessClock;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 abstract class EventMutationRequest extends FormRequest
@@ -31,7 +32,10 @@ abstract class EventMutationRequest extends FormRequest
     {
         // Khi cập nhật, trường có thể được bỏ qua. Trường đã gửi phải có giá trị hợp lệ.
         $required = $this->updating() ? ['sometimes', 'required'] : ['required'];
-        $scheduleKeys = $this->updating() ? 'id,date,start_time,end_time,location,capacity' : 'date,start_time,end_time,location,capacity';
+        $scheduleKeys = 'date,start_time,end_time,location,google_place_id,capacity';
+        if ($this->updating()) {
+            $scheduleKeys = 'id,'.$scheduleKeys;
+        }
 
         $rules = [
             'title' => [...$required, 'string', 'min:3', 'max:120'],
@@ -42,6 +46,9 @@ abstract class EventMutationRequest extends FormRequest
             'schedules.*.start_time' => ['bail', 'required', 'string', 'date_format:H:i:s'],
             'schedules.*.end_time' => ['bail', 'required', 'string', 'date_format:H:i:s'],
             'schedules.*.location' => ['required', 'string', 'max:200'],
+            'schedules.*.google_place_id' => Rule::forEach(fn (mixed $value): array => $value === null
+                ? ['nullable']
+                : ['bail', 'required', 'string', 'max:512', 'regex:/\A[^\p{Z}\p{C}]+\z/u']),
             'schedules.*.capacity' => ['required', 'integer:strict', 'between:1,1000'],
             'image' => ['bail', 'sometimes', 'required', 'file', 'mimetypes:image/jpeg,image/png,image/webp', 'max:5120'],
         ];
@@ -143,6 +150,10 @@ abstract class EventMutationRequest extends FormRequest
             }
             if (is_string($schedule['location'] ?? null)) {
                 $schedule['location'] = Str::trim($schedule['location']);
+            }
+            if (property_exists($entry, 'google_place_id')) {
+                // Dùng mã gốc để JSON và multipart cùng từ chối mã rỗng hoặc có khoảng trắng.
+                $schedule['google_place_id'] = $entry->google_place_id;
             }
 
             $schedules[] = $schedule;

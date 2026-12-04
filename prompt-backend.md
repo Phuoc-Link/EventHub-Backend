@@ -117,6 +117,7 @@ Chỉ tra đăng ký của chính người gọi. Buổi đã hủy đăng ký b
 - Buổi sửa được mà **không còn đăng ký còn hiệu lực**: đổi tự do ngày/giờ/địa điểm/sức chứa hoặc xóa (xóa kèm các đăng ký đã hủy của buổi đó).
 - Buổi sửa được mà **còn đăng ký còn hiệu lực**: đổi ngày/giờ/địa điểm/sức chứa; giữ `id` và các đăng ký. `capacity` bằng số đăng ký là hợp lệ (buổi chuyển `dong_dang_ky`). Tăng sức chứa hoặc có người hủy đăng ký thì buổi mở lại khi chưa tới giờ bắt đầu.
 - Mỗi lần cập nhật thành công **luôn tăng `version`** (không có nhánh "dữ liệu y hệt giữ phiên bản", xem `PHAM-VI.md`). Thay/xóa ảnh cũng tăng.
+- Mã địa điểm Google của từng buổi đi cùng `location` theo mục 3.10. Kiểm tra buổi bị khóa so sánh cả mã đã giải quyết theo quy tắc đó.
 
 ### 3.4 Hủy sự kiện — `PATCH /events/{event}` với đúng `{"status":"da_huy"}`
 
@@ -172,6 +173,13 @@ DELETE lặp sau khi đã xóa: `404 NOT_FOUND`.
 | Buổi đại diện ở thẻ Khám phá có thể là buổi đã đầy trong khi sự kiện vẫn `mo_dang_ky` (vì buổi khác còn chỗ) | Trạng thái ở cấp sự kiện; Flutter hiển thị theo `status` của sự kiện. |
 | Tối đa 30 buổi mỗi sự kiện | Chặn payload quá lớn. |
 
+### 3.10 Gợi ý địa điểm trong form tạo và cập nhật sự kiện
+
+- Mỗi buổi giữ `location` là địa chỉ và chỉ dẫn do chủ nhập, bắt buộc và tối đa 200 ký tự. `google_place_id` có thể bỏ qua hoặc là `null`. Khi có giá trị, gửi một chuỗi mã tối đa 512 ký tự, không chứa khoảng trắng hay ký tự điều khiển.
+- Tạo buổi bỏ qua mã thì lưu `null`. Cập nhật buổi cũ gửi `null` để bỏ liên kết. Nếu bỏ qua trường và `location` giữ nguyên thì giữ mã cũ. Nếu bỏ qua trường và `location` thay đổi thì bỏ liên kết cũ. Buổi bị khóa yêu cầu cả địa điểm và mã thực tế giữ nguyên.
+- Tài khoản đã đăng nhập có thể hỏi gợi ý qua API EventHub. Điểm gợi ý thuộc từng buổi. Lưu mã địa điểm Google cùng `location` trong transaction của sự kiện. Danh sách gợi ý chỉ dùng khi tìm và chọn, dữ liệu lưu của sự kiện gồm mã Google và nội dung chủ sự kiện tự nhập.
+- Tách yêu cầu tìm địa điểm khỏi luồng ghi sự kiện. Backend cho phép lưu thủ công khi Google chưa cấu hình hoặc đang lỗi.
+
 ## 4. Trạng thái và thời gian
 
 - Múi giờ nghiệp vụ `Asia/Ho_Chi_Minh`. Lịch lưu bằng `DATE` và `TIME` theo giờ Việt Nam. Timestamp hệ thống (`registered_at`, `cancelled_at`, `created_at`, `updated_at`, `expires_at` của token) lưu **UTC**; đặt múi giờ kết nối MySQL là UTC (`timezone => '+00:00'` trong cấu hình kết nối).
@@ -192,7 +200,7 @@ DELETE lặp sau khi đã xóa: `404 NOT_FOUND`.
 |---|---|
 | `users` | `id` PK, `full_name`, `email UNIQUE`, `password` (băm), `role` mặc định `user`, `avatar_url` và `address` nullable, timestamps. |
 | `events` | `id` PK, `creator_id` FK → `users.id`, `title`, `description`, `image_url` nullable, `cancelled_at` nullable (thời điểm **hủy sự kiện**), `version` nguyên dương mặc định 1, timestamps. |
-| `schedules` | `id` PK, `event_id` FK → `events.id`, `date`, `start_time`, `end_time`, `location`, `capacity`, timestamps, `UNIQUE(event_id, date)`. |
+| `schedules` | `id` PK, `event_id` FK → `events.id`, `date`, `start_time`, `end_time`, `location`, `google_place_id` (`VARCHAR(512)`, nullable), `capacity`, timestamps, `UNIQUE(event_id, date)`. |
 | `registrations` | `id` PK, `user_id` FK → `users.id`, `schedule_id` FK → `schedules.id`, `registered_at`, `cancelled_at` nullable (thời điểm **hủy đăng ký**), timestamps, `UNIQUE(user_id, schedule_id)`. |
 | `personal_access_tokens` | Do Sanctum quản lý. |
 
@@ -237,6 +245,7 @@ Tiền tố `/api/v1`. Client gửi `Accept: application/json`. Chỉ `POST /reg
 | `PATCH /me` (JSON) hoặc `POST /me` (multipart, có thể kèm `_method=PATCH`) | `full_name`, `address`, `avatar`, `remove_avatar` | `200`, hồ sơ |
 | `GET /events` | `q`, `status`, `start_date`, `end_date`, `page` | `200`, danh sách thẻ phân trang |
 | `GET /events/{event}` | — | `200`, chi tiết |
+| `POST /places/autocomplete` | JSON `query` từ 3 đến 200 ký tự sau khi cắt khoảng trắng | `200`, `data` là tối đa 5 gợi ý `{place_id, main_text, secondary_text}`. Không có kết quả trả `data: []`. |
 | `POST /events` | `title`, `description`, `schedules`, tùy chọn `image`. JSON khi không có file, multipart khi có file | `201`, chi tiết |
 | `PATCH /events/{event}` (JSON) hoặc `POST /events/{event}` (multipart, có thể kèm `_method=PATCH`) | **Cập nhật:** `version` + trường được phép. **Hủy sự kiện:** PATCH JSON đúng `{"status":"da_huy"}` | `200`, chi tiết |
 | `DELETE /events/{event}` | Body rỗng | `200`, `null` |
@@ -258,6 +267,7 @@ Tiền tố `/api/v1`. Client gửi `Accept: application/json`. Chỉ `POST /reg
 - **Người đăng ký** (dòng trong danh sách của chủ): `id` (ID đăng ký), `user` (`id`, `full_name`, `email`), `registered_at` cùng cấp với `user`.
 - **Thông tin chung của sự kiện**: `id`, `title`, `image_url`, `status`, `created_at`, `cancelled_at` (thời điểm hủy sự kiện). **Thẻ Khám phá** thêm `representative_schedule` (`id`, `date`, `start_time`, `end_time`, `location`). **Chi tiết** thêm `description`, `creator` (`id`, `full_name`, `email`, `avatar_url`), `version`, `updated_at`, `schedules`, `can_edit`, `can_cancel_event`, `can_delete`. `/me/events` và `/me/registrations` dùng thông tin chung kèm `schedules`; `/me/events` thêm ba cờ cấp sự kiện. Các buổi trong một sự kiện xếp ngày tăng dần.
 - **Buổi**: `id`, `date`, `start_time`, `end_time`, `location`, `capacity`, `registered_count`, `remaining_slots`, `status`. Trong chi tiết và danh sách cá nhân thêm `my_registration` (`null` nếu người xem chưa từng đăng ký; là đăng ký của họ kể cả khi đã hủy), `can_register`, `can_cancel_registration`. `/me/registrations` chỉ chọn các buổi người dùng chưa hủy đăng ký.
+- Các buổi đầy đủ trong `schedules[]` trả thêm `google_place_id` là chuỗi hoặc `null`. Tạo và cập nhật nhận trường này trong từng phần tử của `schedules` ở cả JSON và multipart. Quy tắc giữ hoặc bỏ mã ở mục 3.10.
 - ID, `capacity`, số đếm, `version` là số nguyên JSON; cờ là boolean JSON. API **không** trả mật khẩu, hash token, đường dẫn lưu ảnh nội bộ.
 
 ### 6.2 Tìm kiếm, lọc, sắp xếp
@@ -316,6 +326,11 @@ Cùng một mã nguồn phải chạy được ở cả hai nơi **chỉ bằng 
 - **Giới hạn đăng nhập**: dùng `RateLimiter`, khóa theo cặp `email chuẩn hóa|IP`, cửa sổ 60 giây, tối đa **10 lần sai**. Validate định dạng trước; request sai định dạng trả `422` và **không** tính lần sai. Chỉ tăng bộ đếm khi sai thông tin đăng nhập (lần sai thứ 10 vẫn trả `422 INVALID_CREDENTIALS`); request đăng nhập hợp lệ kế tiếp trong cửa sổ trả `429 TOO_MANY_REQUESTS` kèm `Retry-After` (giây). Đăng nhập thành công trước ngưỡng thì xóa bộ đếm. Cho cấu hình được ngưỡng và cửa sổ qua `.env`. Không bắt buộc nguyên tử khi nhiều login đồng thời cùng cặp (xem `PHAM-VI.md`).
 - Khi dùng bcrypt, đăng ký và đăng nhập từ chối mật khẩu dài quá 72 byte hoặc có ký tự NUL bằng `422` tại `errors.password`. Giới hạn tính theo byte UTF-8 để tránh việc bcrypt bỏ qua phần sau byte thứ 72.
 
+### 7.4 Google Places
+
+- Đặt `GOOGLE_PLACES_API_KEY` trong môi trường backend để bật gợi ý Places API (New). Giữ giá trị này ngoài Git và ngoài Flutter. Dùng giới hạn khóa và theo dõi mức sử dụng trong Google Cloud.
+- Gọi Google khi người dùng tìm, với thời gian chờ ngắn. Phản hồi API của EventHub chỉ gồm các trường gợi ý cần hiển thị. Kết quả gợi ý được dùng trong form, không lưu ở CSDL. [Chính sách Google Places](https://developers.google.com/maps/documentation/places/web-service/policies)
+
 ## 8. Mã lỗi
 
 Lỗi trả `code` ổn định và `message` tiếng Việt. Lỗi từng trường thêm `errors` ánh xạ tên trường → danh sách thông báo, ví dụ `errors["schedules.0.capacity"]`.
@@ -329,6 +344,7 @@ Với lỗi phát sinh từ Laravel trước hoặc ngoài nghiệp vụ, `400` 
 | `404` | `NOT_FOUND`: tài nguyên theo route không tồn tại hoặc đã xóa; DELETE lặp sau khi xóa; hủy đăng ký ở buổi chưa từng đăng ký. (ID buổi sai trong payload cập nhật là lỗi validation `422`) |
 | `409` | `EVENT_VERSION_CONFLICT`, `EVENT_CANCELLED`, `EVENT_LOCKED`, `SCHEDULE_NOT_EDITABLE`, `SCHEDULE_ALREADY_STARTED`, `SCHEDULE_FULL`, `SCHEDULE_HAS_ACTIVE_REGISTRATIONS`, `CAPACITY_BELOW_ACTIVE_REGISTRATIONS`, `EVENT_NOT_CANCELLED`, `EVENT_HAS_ACTIVE_REGISTRATIONS` — điều kiện chính xác ở **mục 3**. Lưu ý: `EVENT_LOCKED` dùng chung cho **cập nhật** và **hủy sự kiện**. |
 | `413` | `PAYLOAD_TOO_LARGE`: body vượt giới hạn nhận và lớp xử lý còn trả JSON được |
+| `503` | `PLACES_UNAVAILABLE`: chức năng gợi ý thiếu cấu hình hoặc chưa nhận được phản hồi hợp lệ từ Google. Ô địa điểm nhập tay vẫn hoạt động. |
 | `422` | `VALIDATION_FAILED`: dữ liệu không hợp lệ (email trùng, payload hủy sai dạng hoặc sai giá trị `status`, ngày không tồn tại hoặc trùng, `page` sai, ảnh vượt giới hạn ứng dụng). `INVALID_CREDENTIALS`: đăng nhập sai, thông báo chung |
 | `429` | `TOO_MANY_REQUESTS` kèm `Retry-After` |
 | `500` | `INTERNAL_ERROR`: không trả chi tiết nội bộ |
@@ -372,6 +388,8 @@ Giữ đánh số N1–N14 để đối chiếu với báo cáo. Cột "Mức" l
 
 Kịch bản đồng thời và kiểm thử UNIQUE/rollback đặc thù phải chạy trên MySQL thật của dự án. Báo rõ nếu một ca chỉ mới chạy trên môi trường thay thế.
 
+N15. Gợi ý địa điểm Google đã được duyệt. Kiểm tra yêu cầu chưa đăng nhập, từ khóa sai, kết quả rỗng, Google lỗi và thiếu khóa. Kiểm tra lưu mã theo buổi bằng JSON và multipart, giữ mã từ client cũ, xóa liên kết và từ chối đổi mã của buổi chỉ đọc.
+
 ## 12. Giai đoạn triển khai
 
 | GĐ | Công việc | Sản phẩm bàn giao và điều kiện nghiệm thu |
@@ -401,6 +419,7 @@ README tiếng Việt, gồm: phiên bản thực tế (Laravel/PHP/MySQL); lệ
 | 1 | Tách CSDL ứng dụng và CSDL kiểm thử | Dùng mẫu `.env.testing.example` và ghim PHPUnit vào CSDL `eventhub_test` qua kết nối `mysql`. | Bộ test chạy lại migration trên một CSDL riêng. |
 | 5 | Chạy lại seed sau khi đã thao tác với dữ liệu mẫu | Nhận diện tài khoản theo email và sự kiện theo chủ cùng tiêu đề mẫu. Giữ hồ sơ, lịch và đăng ký đã có. Dùng CSDL demo mới hoặc được phép đặt lại khi cần tính lại toàn bộ lịch theo ngày hiện tại. | Có thể nạp mẫu mà vẫn giữ các thao tác đã làm. |
 | 5 | Mốc kết thúc của buổi đang diễn ra sát nửa đêm | Giới hạn giờ kết thúc ở `23:59:59` theo giờ Việt Nam. Tại giây đó, buổi mẫu chuyển sang đã kết thúc. | Ngày bắt đầu và kết thúc của một buổi phải giống nhau. |
+| Google Maps | Chọn dữ liệu cần giữ trong MySQL | Lưu địa điểm do chủ nhập và mã Google theo từng buổi. Laravel cung cấp gợi ý qua API yêu cầu đăng nhập. | Giữ thông tin phòng và cổng vào, đồng thời mở chỉ đường tới địa điểm đã chọn. |
 
 ## 15. Tài liệu đối chiếu
 

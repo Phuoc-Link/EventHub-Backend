@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\EventController;
+use App\Http\Controllers\Api\V1\PlaceAutocompleteController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\RegistrationController;
 use Illuminate\Support\Facades\Route;
@@ -24,6 +25,7 @@ Route::prefix('v1')->middleware('throttle:eventhub')->group(function (): void {
         Route::get('/events/{event}', [EventController::class, 'show'])->whereNumber('event');
         Route::match(['patch', 'post'], '/events/{event}', [EventController::class, 'update'])->whereNumber('event');
         Route::delete('/events/{event}', [EventController::class, 'destroy'])->whereNumber('event');
+        Route::post('/places/autocomplete', PlaceAutocompleteController::class);
 
         // Mỗi tài khoản thao tác với đăng ký của mình. Danh sách người đăng ký chỉ dành cho chủ sự kiện.
         Route::get('/me/registrations', [RegistrationController::class, 'mine']);

@@ -17,7 +17,7 @@ use RuntimeException;
 
 class ScheduleService
 {
-    private const FIELDS = ['date', 'start_time', 'end_time', 'location', 'capacity'];
+    private const FIELDS = ['date', 'start_time', 'end_time', 'location', 'google_place_id', 'capacity'];
 
     public function __construct(private readonly BusinessClock $clock, private readonly EventState $state) {}
 
@@ -137,6 +137,13 @@ class ScheduleService
             } elseif (isset($byId[$id])) {
                 $errors["schedules.$index.id"] = 'Buổi này đã được gửi nhiều hơn một lần.';
             } else {
+                if (! array_key_exists('google_place_id', $entry)) {
+                    // Bản app cũ có thể không gửi mã. Giữ liên kết khi địa điểm cũ còn nguyên.
+                    $schedule = $existing[$id];
+                    $entry['google_place_id'] = $entry['location'] === $schedule->location
+                        ? $schedule->google_place_id
+                        : null;
+                }
                 $byId[$id] = $entry;
             }
         }

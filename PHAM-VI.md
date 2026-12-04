@@ -21,6 +21,7 @@
 | Múi giờ: lịch theo giờ Việt Nam, timestamp hệ thống UTC | Sai chỗ này thì mọi trạng thái đều lệch. |
 | Upload ảnh JPG/PNG/WebP ≤ 5 MB, URL công khai | Cần cho demo có ảnh. |
 | Token Sanctum 30 ngày, đăng xuất thu hồi token, giới hạn đăng nhập | Bảo mật cơ bản. |
+| Tìm địa điểm Google theo từng buổi trong UC10 và UC12, chỉ đường trong UC06 | Tích hợp đã duyệt. `location` do chủ nhập và mã Google tùy chọn. Demo nhập địa điểm thủ công vẫn dùng được khi thiếu cấu hình Google. |
 
 ## 2. Rút gọn (làm đơn giản hơn)
 
@@ -49,6 +50,7 @@
 4. Chi tiết của N14: nhiều cặp email/IP, hết cửa sổ, giới hạn chung qua nhiều route, đăng nhập đồng thời.
 5. Đo hiệu năng cache lạnh/ấm.
 6. Logic role `admin`, xác minh email, đổi mật khẩu, quên mật khẩu.
+7. Bản đồ nhúng, thả ghim và quy đổi tọa độ thành địa chỉ.
 
 ## 4. Bỏ hẳn
 

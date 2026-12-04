@@ -89,6 +89,64 @@ class EventWriteTest extends TestCase
         $this->assertDatabaseCount('schedules', 0);
     }
 
+    public function test_google_place_id_is_optional_and_older_updates_only_keep_matching_links(): void
+    {
+        $this->authenticate();
+        $created = $this->createEvent([
+            $this->schedule('01-01-2031', ['google_place_id' => 'ChIJvenueA']),
+            $this->schedule('02-01-2031'),
+        ]);
+        $event = self::EVENTS.'/'.$created['id'];
+        [$first, $second] = array_map($this->scheduleInput(...), $created['schedules']);
+
+        $this->assertSame('ChIJvenueA', $created['schedules'][0]['google_place_id']);
+        $this->assertNull($created['schedules'][1]['google_place_id']);
+        $this->getJson('/api/v1/me/events')->assertOk()
+            ->assertJsonPath('data.0.schedules.0.google_place_id', 'ChIJvenueA');
+
+        $this->patchJson($event, [
+            'version' => 1,
+            'schedules' => [[...$first, 'capacity' => 18], $second],
+        ])->assertOk()->assertJsonPath('data.schedules.0.google_place_id', 'ChIJvenueA');
+
+        $this->patchJson($event, [
+            'version' => 2,
+            'schedules' => [[...$first, 'location' => 'Nhà văn hóa'], $second],
+        ])->assertOk()->assertJsonPath('data.schedules.0.google_place_id', null);
+
+        $this->multipart($event, [
+            '_method' => 'PATCH',
+            'version' => '3',
+            'schedules' => [[...$first, 'location' => 'Nhà văn hóa', 'google_place_id' => 'ChIJvenueB'], $second],
+        ])->assertOk()->assertJsonPath('data.schedules.0.google_place_id', 'ChIJvenueB');
+
+        $this->patchJson($event, [
+            'version' => 4,
+            'schedules' => [[...$first, 'location' => 'Nhà văn hóa', 'google_place_id' => null], $second],
+        ])->assertOk()->assertJsonPath('data.schedules.0.google_place_id', null);
+
+        $this->assertDatabaseHas('schedules', [
+            'id' => $first['id'],
+            'location' => 'Nhà văn hóa',
+            'google_place_id' => null,
+        ]);
+    }
+
+    public function test_google_place_id_validation_is_the_same_for_json_and_multipart(): void
+    {
+        $this->authenticate();
+
+        foreach (['', ' ChIJvenueA', "ChIJ\nvenueA", 42, str_repeat('A', 513)] as $value) {
+            $payload = $this->eventPayload([$this->schedule('01-01-2031', ['google_place_id' => $value])]);
+            $this->postJson(self::EVENTS, $payload)->assertUnprocessable()
+                ->assertJsonValidationErrors('schedules.0.google_place_id');
+            $this->multipart(self::EVENTS, $payload)->assertUnprocessable()
+                ->assertJsonValidationErrors('schedules.0.google_place_id');
+        }
+
+        $this->assertDatabaseCount('events', 0);
+    }
+
     public function test_update_checks_payload_and_ownership_before_conflicts(): void
     {
         $data = $this->eventPayload([$this->schedule('01-01-2031')]);
@@ -222,7 +280,7 @@ class EventWriteTest extends TestCase
     {
         $this->authenticate();
         $created = $this->createEvent([
-            $this->schedule('01-01-2031'),
+            $this->schedule('01-01-2031', ['google_place_id' => 'ChIJlockedVenue']),
             $this->schedule('02-01-2031'),
             $this->schedule('03-01-2031', ['capacity' => 1]),
         ]);
@@ -240,6 +298,10 @@ class EventWriteTest extends TestCase
             'version' => 1,
             'schedules' => [[...$finished, 'location' => 'Phòng khác'], $running, $future],
         ])->assertConflict()->assertJsonPath('code', 'SCHEDULE_NOT_EDITABLE');
+        $this->patchJson($event, [
+            'version' => 1,
+            'schedules' => [[...$finished, 'google_place_id' => null], $running, $future],
+        ])->assertConflict()->assertJsonPath('code', 'SCHEDULE_NOT_EDITABLE');
 
         $this->patchJson($event, [
             'version' => 1,
@@ -249,6 +311,7 @@ class EventWriteTest extends TestCase
             ->assertJsonPath('data.version', 2)
             ->assertJsonPath('data.description', 'Mô tả đã cập nhật')
             ->assertJsonPath('data.schedules.0.status', 'da_ket_thuc')
+            ->assertJsonPath('data.schedules.0.google_place_id', 'ChIJlockedVenue')
             ->assertJsonPath('data.schedules.1.status', 'dang_dien_ra')
             ->assertJsonPath('data.schedules.2.status', 'mo_dang_ky');
     }

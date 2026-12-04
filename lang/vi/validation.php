@@ -173,6 +173,7 @@ return [
         'schedules.*.capacity' => 'sức chứa của buổi',
         'schedules.*.date' => 'ngày tổ chức của buổi',
         'schedules.*.end_time' => 'giờ kết thúc của buổi',
+        'schedules.*.google_place_id' => 'mã địa điểm Google của buổi',
         'schedules.*.id' => 'mã buổi',
         'schedules.*.location' => 'địa điểm của buổi',
         'schedules.*.start_time' => 'giờ bắt đầu của buổi',

@@ -14,6 +14,7 @@ class Schedule extends Model
         'start_time',
         'end_time',
         'location',
+        'google_place_id',
         'capacity',
     ];
 
