@@ -7,28 +7,24 @@ use Illuminate\Support\Facades\Http;
 
 class GooglePlacesService
 {
-    private const AUTOCOMPLETE_URL = 'https://places.googleapis.com/v1/places:autocomplete';
-
-    private const FIELD_MASK = 'suggestions.placePrediction.placeId,'
-        .'suggestions.placePrediction.structuredFormat.mainText.text,'
-        .'suggestions.placePrediction.structuredFormat.secondaryText.text';
+    private const PHOTON_URL = 'https://photon.komoot.io/api/';
 
     /** @return list<array{place_id: string, main_text: string, secondary_text: string}>|null */
     public function autocomplete(string $query): ?array
     {
-        $key = config('services.google_places.key');
-        if (! is_string($key) || trim($key) === '' || preg_match('/\s/', trim($key)) === 1) {
-            return null;
-        }
-
         try {
-            // Không tự gọi lại khi lỗi để tránh tính thêm lượt truy vấn.
             $response = Http::acceptJson()
-                ->withHeaders(['X-Goog-Api-Key' => trim($key), 'X-Goog-FieldMask' => self::FIELD_MASK])
-                ->connectTimeout(2)
-                ->timeout(4)
+                ->withHeaders(['User-Agent' => 'EventHub-Project/1.0'])
+                ->connectTimeout(3)
+                ->timeout(6)
                 ->withoutRedirecting()
-                ->post(self::AUTOCOMPLETE_URL, ['input' => $query, 'languageCode' => 'vi', 'regionCode' => 'vn']);
+                ->get(self::PHOTON_URL, [
+                    'q' => $query,
+                    'limit' => 5,
+                    // Ưu tiên kết quả gần khu vực Cần Thơ (vẫn tìm được toàn quốc/thế giới)
+                    'lat' => 10.0302,
+                    'lon' => 105.7720,
+                ]);
         } catch (ConnectionException) {
             return null;
         }
@@ -38,26 +34,56 @@ class GooglePlacesService
             return null;
         }
 
-        // Google có thể bỏ mảng suggestions khi tìm kiếm không có kết quả.
-        $suggestions = $body['suggestions'] ?? [];
-        if (! is_array($suggestions) || ! array_is_list($suggestions)) {
+        $features = $body['features'] ?? [];
+        if (! is_array($features) || ! array_is_list($features)) {
             return null;
         }
 
         $results = [];
-        foreach ($suggestions as $suggestion) {
-            $placeId = data_get($suggestion, 'placePrediction.placeId');
-            $mainText = data_get($suggestion, 'placePrediction.structuredFormat.mainText.text');
-            $secondaryText = data_get($suggestion, 'placePrediction.structuredFormat.secondaryText.text');
-            if (! is_string($placeId) || $placeId === '' || ! is_string($mainText) || trim($mainText) === '') {
+        foreach ($features as $feature) {
+            $props = $feature['properties'] ?? [];
+            $coords = $feature['geometry']['coordinates'] ?? [];
+
+            if (! is_array($props)) {
                 continue;
+            }
+
+            $mainText = $props['name']
+                ?? $props['street']
+                ?? $props['district']
+                ?? null;
+
+            if (! is_string($mainText) || trim($mainText) === '') {
+                continue;
+            }
+
+            $secondaryParts = array_filter([
+                $props['street'] ?? null,
+                $props['district'] ?? null,
+                $props['city'] ?? $props['county'] ?? null,
+                $props['state'] ?? null,
+                $props['country'] ?? null,
+            ], fn($v) => is_string($v) && trim($v) !== '' && $v !== $mainText);
+
+            // Lưu tọa độ dạng "osm:lat,lng" vào place_id để Flutter dùng vẽ bản đồ luôn
+            $lon = $coords[0] ?? null;
+            $lat = $coords[1] ?? null;
+            if (is_numeric($lat) && is_numeric($lon)) {
+                $placeId = "osm:{$lat},{$lon}";
+            } else {
+                $osmId = $props['osm_id'] ?? null;
+                if (! is_scalar($osmId) || (string) $osmId === '') {
+                    continue;
+                }
+                $placeId = 'osm:' . (string) $osmId;
             }
 
             $results[] = [
                 'place_id' => $placeId,
-                'main_text' => $mainText,
-                'secondary_text' => is_string($secondaryText) ? $secondaryText : '',
+                'main_text' => trim($mainText),
+                'secondary_text' => implode(', ', array_unique($secondaryParts)),
             ];
+
             if (count($results) === 5) {
                 break;
             }

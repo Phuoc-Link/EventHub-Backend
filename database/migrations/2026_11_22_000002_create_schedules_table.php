@@ -16,6 +16,7 @@ return new class extends Migration
             $table->time('start_time');
             $table->time('end_time');
             $table->string('location', 200);
+            $table->string('google_place_id', 512)->nullable();
             $table->unsignedSmallInteger('capacity');
             $table->timestamps();
 
